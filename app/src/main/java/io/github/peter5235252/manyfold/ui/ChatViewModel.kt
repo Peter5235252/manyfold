@@ -17,13 +17,16 @@ import io.github.peter5235252.manyfold.data.ModelCatalog
 import io.github.peter5235252.manyfold.data.ModelSpec
 import io.github.peter5235252.manyfold.data.ProviderId
 import io.github.peter5235252.manyfold.data.Role
+import io.github.peter5235252.manyfold.data.SearchSource
 import io.github.peter5235252.manyfold.data.SettingsStore
+import io.github.peter5235252.manyfold.data.SystemPrompt
 import io.github.peter5235252.manyfold.data.provider.LocalEndpoint
 import io.github.peter5235252.manyfold.data.provider.ProviderEvent
 import io.github.peter5235252.manyfold.data.provider.ProviderException
 import io.github.peter5235252.manyfold.data.provider.ProviderRegistry
 import io.github.peter5235252.manyfold.data.provider.ProviderRequest
 import io.github.peter5235252.manyfold.ui.chat.ContentBlock
+import io.github.peter5235252.manyfold.ui.chat.isDesktopExec
 import io.github.peter5235252.manyfold.ui.chat.parseContentBlocks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.ZonedDateTime
 import java.util.UUID
 
 enum class Screen { CHAT, SETTINGS, DESKTOP }
@@ -77,6 +81,7 @@ data class ChatUiState(
     val desktopError: String? = null,
     val desktopNotice: String? = null,
     val pendingCommands: List<PendingCommand> = emptyList(),
+    val webSearchEnabled: Boolean = true,
 ) {
     val activeConversation: Conversation?
         get() = conversations.firstOrNull { it.id == activeId }
@@ -104,6 +109,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             desktopName = settings.desktopName,
             desktopUrl = settings.desktopUrl,
             desktopToolsEnabled = settings.desktopName != null && settings.desktopToolsEnabled,
+            webSearchEnabled = settings.webSearchEnabled,
         ),
     )
     val ui: StateFlow<ChatUiState> = _ui.asStateFlow()
@@ -314,7 +320,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             listOf(updatedConversation) + state.conversations
         }
         val requestMessages = trimForRequest((existing?.messages ?: emptyList()) + userMessage)
-        val systemPrompt = desktopSystemPrompt()
+        val systemPrompt = systemPromptFor(model)
+        val webSearchActive = state.webSearchEnabled && webSearchSupported(model)
 
         _ui.update {
             it.copy(
@@ -337,6 +344,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 model = model,
                 messages = requestMessages,
                 systemPrompt = systemPrompt,
+                webSearchEnabled = webSearchActive,
             )
         }
     }
@@ -359,11 +367,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         assistantId: String,
         model: ModelSpec,
         messages: List<ChatMessage>,
-        systemPrompt: String?,
+        systemPrompt: String,
+        webSearchEnabled: Boolean,
     ) {
         val thisJob = currentCoroutineContext()[Job]
         val content = StringBuilder()
         val reasoning = StringBuilder()
+        val searchQueries = LinkedHashSet<String>()
+        val searchSources = LinkedHashMap<String, SearchSource>()
         var failure: String? = null
         var lastUiFlush = 0L
 
@@ -377,6 +388,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     localBaseUrl = settings.localBaseUrl,
                     localModel = settings.localModel,
                     systemPrompt = systemPrompt,
+                    webSearchEnabled = webSearchEnabled,
                 )
                 providerRequest to ProviderRegistry.forProvider(model.provider)
             }
@@ -385,6 +397,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 when (event) {
                     is ProviderEvent.TextDelta -> content.append(event.text)
                     is ProviderEvent.ReasoningDelta -> reasoning.append(event.text)
+                    is ProviderEvent.Search -> {
+                        // Search events are infrequent; update immediately so the
+                        // "Searching the web…" card and sources appear live.
+                        event.queries.forEach { query ->
+                            query.trim().takeIf { it.isNotEmpty() }?.let { searchQueries += it }
+                        }
+                        event.sources.forEach { source ->
+                            if (source.url.isNotBlank()) {
+                                val existing = searchSources[source.url]
+                                searchSources[source.url] = if (existing == null) {
+                                    source
+                                } else {
+                                    existing.copy(
+                                        title = existing.title.ifBlank { source.title },
+                                        snippet = existing.snippet.ifBlank { source.snippet },
+                                    )
+                                }
+                            }
+                        }
+                        streamingText.searching = event.active
+                        streamingText.searchQueries = searchQueries.toList()
+                        streamingText.searchSources = searchSources.values.toList()
+                    }
                     ProviderEvent.Done -> Unit
                 }
                 // Recomposition is throttled to ~20 fps. Writes go to
@@ -429,7 +464,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 isError = finalError != null,
                 banner = banner,
                 job = thisJob,
-                allowDesktopCommands = systemPrompt != null,
+                allowDesktopCommands = _ui.value.desktopToolsEnabled && _ui.value.desktopName != null,
+                searchQueries = searchQueries.toList(),
+                searchSources = searchSources.values.toList(),
             )
             if (streamJob === thisJob) streamingText.reset()
         }
@@ -448,6 +485,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         banner: String?,
         job: Job?,
         allowDesktopCommands: Boolean,
+        searchQueries: List<String>,
+        searchSources: List<SearchSource>,
     ) {
         val now = System.currentTimeMillis()
         val desktopReady = allowDesktopCommands && !isError &&
@@ -463,7 +502,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     if (!isError && content.isEmpty() && reasoning.isEmpty()) {
                         return@mapNotNull null
                     }
-                    message.copy(content = content, reasoning = reasoning, isError = isError)
+                    message.copy(
+                        content = content,
+                        reasoning = reasoning,
+                        isError = isError,
+                        searchQueries = searchQueries,
+                        sources = searchSources,
+                    )
                 }
                 didUpdateConversation = true
                 conversation.copy(messages = updatedMessages, updatedAt = now)
@@ -491,17 +536,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun extractDesktopCommands(content: String): List<String> =
         parseContentBlocks(content)
             .filterIsInstance<ContentBlock.Code>()
-            .filter { block ->
-                block.language.trim().substringBefore(' ').equals("desktop-exec", ignoreCase = true)
-            }
-            .map { it.code.trim() }
+            .filter { it.isDesktopExec() }
+            .map { block -> block.code.trim().let { if (it.startsWith("$ ")) it.removePrefix("$ ").trim() else it } }
             .filter { it.isNotEmpty() && it.length <= MAX_COMMAND_CHARS }
             .take(2)
 
     fun approveCommand(commandId: String) {
         val state = _ui.value
         val command = state.pendingCommands.firstOrNull {
-            it.id == commandId && it.state == CommandState.PENDING
+            it.id == commandId && (it.state == CommandState.PENDING || it.state == CommandState.FAILED)
         } ?: return
         if (state.isStreaming || state.desktopBusy || command.conversationId != state.activeId) return
         if (state.desktopName == null) {
@@ -536,7 +579,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelCommand(commandId: String) {
         updateCommand(commandId) {
-            if (it.state == CommandState.PENDING) it.copy(state = CommandState.CANCELLED) else it
+            if (it.state == CommandState.PENDING || it.state == CommandState.FAILED) {
+                it.copy(state = CommandState.CANCELLED)
+            } else {
+                it
+            }
         }
     }
 
@@ -599,7 +646,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (it.id == conversation.id) updatedConversation else it
         }
         val requestMessages = trimForRequest(updatedConversation.messages.dropLast(1))
-        val systemPrompt = desktopSystemPrompt()
+        val systemPrompt = systemPromptFor(model)
+        val webSearchActive = _ui.value.webSearchEnabled && webSearchSupported(model)
 
         _ui.update {
             it.copy(
@@ -618,13 +666,35 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 model = model,
                 messages = requestMessages,
                 systemPrompt = systemPrompt,
+                webSearchEnabled = webSearchActive,
             )
         }
     }
 
-    private fun desktopSystemPrompt(): String? {
+    /**
+     * System prompt for every request: current date/time first, then optional
+     * web-search and desktop-tool instructions. Built fresh per generation so
+     * the clock and toggles are always current.
+     */
+    private fun systemPromptFor(model: ModelSpec): String {
         val state = _ui.value
-        return if (state.desktopToolsEnabled && state.desktopName != null) DESKTOP_TOOL_PROMPT else null
+        return SystemPrompt.build(
+            now = ZonedDateTime.now(),
+            webSearchEnabled = state.webSearchEnabled && webSearchSupported(model),
+            desktopEnabled = state.desktopToolsEnabled && state.desktopName != null,
+            desktopName = state.desktopName,
+        )
+    }
+
+    private fun webSearchSupported(model: ModelSpec): Boolean = when (model.provider) {
+        ProviderId.OPENAI, ProviderId.ANTHROPIC, ProviderId.GEMINI, ProviderId.DEMO -> true
+        ProviderId.DEEPSEEK -> model.id == "deepseek-flash"
+        ProviderId.LOCAL -> false
+    }
+
+    fun setWebSearchEnabled(enabled: Boolean) {
+        settings.webSearchEnabled = enabled
+        _ui.update { it.copy(webSearchEnabled = enabled) }
     }
 
     // ---- Desktop pairing and settings ------------------------------------
@@ -868,11 +938,5 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         const val MAX_CONTEXT_MESSAGES = 24
         const val MAX_CONTEXT_CHARS = 160_000
         const val MAX_COMMAND_CHARS = 2000
-        const val DESKTOP_TOOL_PROMPT =
-            "Desktop tool: you may request shell commands on the user's paired desktop. " +
-                "To do so, include exactly one fenced code block tagged desktop-exec containing one shell command, for example:\n" +
-                "```desktop-exec\nuname -sm\n```\n" +
-                "The user must approve each command in the app; the output is returned to you in the next message. " +
-                "Never request more than one command per reply. Use this only when the user's request needs the desktop."
     }
 }

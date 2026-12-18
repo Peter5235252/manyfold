@@ -5,6 +5,13 @@ import androidx.compose.runtime.Immutable
 enum class Role { USER, ASSISTANT, TOOL }
 
 @Immutable
+data class SearchSource(
+    val url: String,
+    val title: String = "",
+    val snippet: String = "",
+)
+
+@Immutable
 data class ChatMessage(
     val id: String,
     val role: Role,
@@ -17,6 +24,10 @@ data class ChatMessage(
     val toolName: String? = null,
     /** For Role.TOOL: process exit code, if applicable. */
     val exitCode: Int? = null,
+    /** Server-side web-search queries used while producing this reply. */
+    val searchQueries: List<String> = emptyList(),
+    /** Web sources collected from search results and citations. */
+    val sources: List<SearchSource> = emptyList(),
 )
 
 @Immutable

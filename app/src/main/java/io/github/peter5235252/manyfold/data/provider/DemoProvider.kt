@@ -1,6 +1,7 @@
 package io.github.peter5235252.manyfold.data.provider
 
 import io.github.peter5235252.manyfold.data.Role
+import io.github.peter5235252.manyfold.data.SearchSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -14,6 +15,8 @@ class DemoProvider : ChatProvider {
 
     override fun stream(request: ProviderRequest): Flow<ProviderEvent> = flow {
         val desktopMode = request.systemPrompt?.contains("desktop-exec") == true
+        if (request.webSearchEnabled) emitSimulatedSearch { emit(it) }
+
         if (desktopMode) {
             if (request.messages.lastOrNull()?.role == Role.TOOL) {
                 emitChunks("Done — the command ran on the desktop. Its output is above.", 8, 18) {
@@ -56,6 +59,31 @@ class DemoProvider : ChatProvider {
             "```"
         emitChunks(text, 7, 16) { emit(ProviderEvent.TextDelta(it)) }
         emit(ProviderEvent.Done)
+    }
+
+    /** Demo-only, offline stand-in for provider-native web search; clearly not a live query. */
+    private suspend fun emitSimulatedSearch(emit: suspend (ProviderEvent) -> Unit) {
+        emit(ProviderEvent.Search(active = true))
+        delay(220)
+        emit(
+            ProviderEvent.Search(
+                queries = listOf("Manyfold open-source Android AI chat client"),
+                sources = listOf(
+                    SearchSource(
+                        url = "https://github.com/Peter5235252/manyfold",
+                        title = "Manyfold on GitHub",
+                        snippet = "Open-source, low-memory Android AI chat client",
+                    ),
+                    SearchSource(
+                        url = "https://developer.android.com/develop/ui/compose",
+                        title = "Jetpack Compose",
+                        snippet = "Modern toolkit for building native Android UI",
+                    ),
+                ),
+                active = false,
+            ),
+        )
+        delay(120)
     }
 
     private suspend fun emitChunks(

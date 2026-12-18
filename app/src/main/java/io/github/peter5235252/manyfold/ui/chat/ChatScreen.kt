@@ -1,6 +1,7 @@
 package io.github.peter5235252.manyfold.ui.chat
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,11 +49,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,7 +66,7 @@ import io.github.peter5235252.manyfold.data.ModelSpec
 import io.github.peter5235252.manyfold.ui.ChatUiState
 import io.github.peter5235252.manyfold.ui.StreamingTextState
 import io.github.peter5235252.manyfold.ui.components.BrandMark
-import io.github.peter5235252.manyfold.ui.components.providerColor
+import io.github.peter5235252.manyfold.ui.components.ProviderBadge
 import io.github.peter5235252.manyfold.ui.setupHint
 
 private val SUGGESTIONS = listOf(
@@ -172,22 +178,23 @@ private fun ChatTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(56.dp)
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
             onClick = { onShowModelPicker(true) },
             modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         ) {
             Row(
-                modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                modifier = Modifier.padding(start = 7.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(8.dp).background(providerColor(model.provider), CircleShape))
-                Spacer(Modifier.width(8.dp))
+                ProviderBadge(model.provider, size = 30.dp)
+                Spacer(Modifier.width(9.dp))
                 Text(
                     text = model.displayName,
                     style = MaterialTheme.typography.titleSmall,
@@ -257,52 +264,88 @@ private fun Banner(
 
 @Composable
 private fun EmptyState(onSuggestion: (String) -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        BrandMark(modifier = Modifier.size(56.dp))
-        Spacer(Modifier.height(18.dp))
-        Text(
-            text = "Many models.\nOne private chat.",
-            style = MaterialTheme.typography.headlineMedium,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Keys stay on your device.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(24.dp))
-        for (suggestion in SUGGESTIONS) {
-            Surface(
-                onClick = { onSuggestion(suggestion) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+    val scheme = MaterialTheme.colorScheme
+    val accentColors = listOf(scheme.primary, scheme.secondary, scheme.tertiary)
+    Box(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val topRadius = size.width * 0.85f
+            val topCenter = Offset(size.width * 0.5f, size.height * 0.30f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(scheme.primary.copy(alpha = 0.16f), Color.Transparent),
+                    center = topCenter,
+                    radius = topRadius,
+                ),
+                radius = topRadius,
+                center = topCenter,
+            )
+            val bottomRadius = size.width * 0.65f
+            val bottomCenter = Offset(size.width * 0.08f, size.height * 0.80f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(scheme.tertiary.copy(alpha = 0.10f), Color.Transparent),
+                    center = bottomCenter,
+                    radius = bottomRadius,
+                ),
+                radius = bottomRadius,
+                center = bottomCenter,
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            BrandMark(modifier = Modifier.size(68.dp))
+            Spacer(Modifier.height(20.dp))
+            Text(
+                text = "Many models.\nOne private chat.",
+                style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Keys stay on your device.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(26.dp))
+            SUGGESTIONS.forEachIndexed { index, suggestion ->
+                Surface(
+                    onClick = { onSuggestion(suggestion) },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f)),
                 ) {
-                    Text(
-                        text = suggestion,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(20.dp)
+                                .background(accentColors[index % accentColors.size], RoundedCornerShape(2.dp)),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = suggestion,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
         }
@@ -318,11 +361,15 @@ private fun Composer(
     isStreaming: Boolean,
 ) {
     val canSend = value.isNotBlank() && !isStreaming
+    val scheme = MaterialTheme.colorScheme
+    val sendGradient = remember(scheme.primary, scheme.tertiary) {
+        Brush.linearGradient(listOf(scheme.primary, lerp(scheme.primary, scheme.tertiary, 0.36f)))
+    }
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(26.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(28.dp),
+        color = scheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.95f)),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
@@ -360,22 +407,22 @@ private fun Composer(
                 },
             )
             Spacer(Modifier.width(6.dp))
-            val buttonColor = when {
-                isStreaming -> MaterialTheme.colorScheme.surfaceVariant
-                canSend -> MaterialTheme.colorScheme.primary
-                else -> MaterialTheme.colorScheme.surfaceVariant
+            val buttonBrush = when {
+                canSend -> sendGradient
+                isStreaming -> SolidColor(scheme.surfaceContainerHighest)
+                else -> SolidColor(scheme.surfaceContainerHighest)
             }
             val iconColor = when {
-                isStreaming -> MaterialTheme.colorScheme.onSurface
-                canSend -> MaterialTheme.colorScheme.onPrimary
-                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                isStreaming -> scheme.onSurface
+                canSend -> scheme.onPrimary
+                else -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
             }
             Box(
                 modifier = Modifier
                     .padding(bottom = 5.dp)
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(buttonColor)
+                    .background(brush = buttonBrush, shape = CircleShape)
                     .clickable(enabled = isStreaming || canSend) {
                         if (isStreaming) onStop() else onSend()
                     },

@@ -41,8 +41,10 @@ internal data class ListItem(
     val checked: Boolean? = null,
 )
 
-internal fun ContentBlock.Code.isDesktopExec(): Boolean =
-    language.trim().substringBefore(' ').equals("desktop-exec", ignoreCase = true)
+internal fun ContentBlock.Code.isDesktopExec(): Boolean {
+    val tag = language.trim().substringBefore(' ').lowercase().replace('_', '-')
+    return tag == "desktop-exec" || tag == "desktop-exec-command"
+}
 
 private val FENCE_RE = Regex("^ {0,3}(`{3,}|~{3,})[ \\t]*(.*)$")
 private val HEADING_RE = Regex("^(#{1,6})[ \\t]+(.*)$")

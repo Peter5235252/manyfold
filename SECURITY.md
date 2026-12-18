@@ -47,6 +47,13 @@ Out of scope: vulnerabilities in model providers’ servers, third-party local i
 - To rotate the desktop certificate: delete `tls_cert.pem`/`tls_key.pem`, restart the agent and pair again (old pairings fail because the pinned fingerprint changes).
 - The desktop bridge has no file-transfer or screen-capture endpoints in this version.
 
+## Web search and tool data
+
+- **Web search** is provider-native: search queries and results go directly to the selected model provider (OpenAI, Anthropic, Google or DeepSeek) under that provider's data policy; Manyfold does not operate a search proxy or send queries anywhere else. The provider may charge for search according to its pricing. The toggle is on by default and can be disabled in Settings.
+- Search queries and clickable source metadata returned by the provider are stored locally with the assistant reply; only `http`/`https` source links are rendered/opened.
+- **Desktop commands** remain approval-gated and off unless paired + enabled; the new **Retry** action re-sends the same already-approved command after a failure and still requires an explicit tap.
+- **Demo search** is simulated locally and makes no network request; it is labelled as a demo in the reply.
+
 ## Known limitations
 
 - **Chat history is not separately encrypted at rest.** It relies on the Android sandbox and OS file-based encryption; root/compromised OS can read it. Do not paste long-lived secrets into prompts on rooted or shared devices. Encrypted storage (SQLCipher or equivalent) is planned.

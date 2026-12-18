@@ -49,6 +49,10 @@ People who use several AI models — or who run de-Googled Android — have no s
 | **Desktop commands** | Off by default; model requests via `desktop-exec` block; Run/Cancel card; tool result sent back; follow-up turn | Implemented and tested end-to-end over LAN |
 | **Demo tool test** | Offline Demo stream emits a safe `uname -sm` command when Shell commands is on | Implemented |
 | **Markdown rendering** | Headings, emphasis, inline code, links/autolinks, lists, tasks, quotes, GitHub callouts, dividers, GFM tables with alignment + horizontal scroll, highlighted fenced code | Implemented and verified on-device |
+| **Web search** | Toggle in Settings (default on); provider-native search on OpenAI, Anthropic, Gemini and DeepSeek V4.1 Flash; live searching state, query summary, top-4 numbered source rows with expand, persisted with the reply; Demo simulation for offline testing | Implemented; DeepSeek live search with 13 sources verified on-device |
+| **Live date/time in system prompt** | Every request starts with local date, hour-precise time (`13:00`, `14:00`, …), time-of-day period, timezone and UTC offset; relative-date guidance; truncated to the hour for prompt-cache stability; rebuilt per generation | Implemented and unit-tested |
+| **Tool reliability** | Strict desktop tool prompt; tolerant tag parsing (`desktop-exec`, `desktop_exec`, `desktop-exec-command`), leading `$ ` stripping, Retry/Dismiss for failed commands | Implemented |
+| **Visual polish** | Graded brand mark, provider badges, gradient bubbles/send button, layered surfaces, soft empty-state glow, richer cards; no blur or extra dependencies | Implemented |
 | OpenAI plan auth | “Continue with ChatGPT” OSS flow | Planned |
 | Attachments | Images/PDFs | Planned |
 | On-device engine | llama.cpp / Gemma 4 E2B/E4B | Planned in an optional arm64 flavor |
@@ -96,7 +100,7 @@ Details: [DESKTOP_BRIDGE.md](DESKTOP_BRIDGE.md).
 
 ## 9. Success criteria for v0.2
 
-- Builds with the documented toolchain; 52 Android unit tests + 4 desktop tests pass; lint clean.
+- Builds with the documented toolchain; 66 Android unit tests + 4 desktop tests pass; lint clean.
 - Release APK stays ≤ 5 MB and PSS stays ≤ 64 MB on the 2 GB Redmi 9AT.
 - Real LAN pairing + command approval + execution + follow-up turn verified on the target phone against the CachyOS desktop.
 - No leftover pairing secrets or test chats on the phone after verification.

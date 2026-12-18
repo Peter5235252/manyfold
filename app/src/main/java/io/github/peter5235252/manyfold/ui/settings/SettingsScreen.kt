@@ -31,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,13 +51,16 @@ import io.github.peter5235252.manyfold.data.ProviderId
 import io.github.peter5235252.manyfold.data.ProviderInfo
 import io.github.peter5235252.manyfold.data.SettingsStore
 import io.github.peter5235252.manyfold.ui.ChatUiState
-import io.github.peter5235252.manyfold.ui.components.providerColor
+import io.github.peter5235252.manyfold.ui.components.ProviderBadge
+import io.github.peter5235252.manyfold.ui.components.TerminalBadge
+import io.github.peter5235252.manyfold.ui.components.WebBadge
 
 @Composable
 fun SettingsScreen(
     state: ChatUiState,
     onBack: () -> Unit,
     onOpenDesktop: () -> Unit,
+    onToggleWebSearch: (Boolean) -> Unit,
     onSaveKey: (ProviderId, String) -> Boolean,
     onClearKey: (ProviderId) -> Unit,
     onSaveLocal: (String, String, String?) -> Boolean,
@@ -116,6 +120,10 @@ fun SettingsScreen(
 
             item(key = "desktop") {
                 DesktopRow(desktopName = state.desktopName, onClick = onOpenDesktop)
+            }
+
+            item(key = "web_search") {
+                WebSearchRow(enabled = state.webSearchEnabled, onToggle = onToggleWebSearch)
             }
 
             state.settingsError?.let { message ->
@@ -222,13 +230,15 @@ private fun DesktopRow(desktopName: String?, onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            TerminalBadge(size = 32.dp)
+            Spacer(Modifier.size(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("Desktop", style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -243,6 +253,33 @@ private fun DesktopRow(desktopName: String?, onClick: () -> Unit) {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(22.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun WebSearchRow(enabled: Boolean, onToggle: (Boolean) -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WebBadge(size = 32.dp)
+            Spacer(Modifier.size(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Web search", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "Cloud models · with sources",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = enabled, onCheckedChange = onToggle)
         }
     }
 }
@@ -276,7 +313,7 @@ private fun ProviderKeyCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(13.dp)) {
@@ -327,8 +364,8 @@ private fun ProviderHeader(info: ProviderInfo, configured: Boolean) {
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(9.dp).background(providerColor(info.id), CircleShape))
-        Spacer(Modifier.size(8.dp))
+        ProviderBadge(info.id, size = 26.dp)
+        Spacer(Modifier.size(9.dp))
         Text(
             text = info.name,
             style = MaterialTheme.typography.titleMedium,
@@ -368,7 +405,7 @@ private fun LocalServerCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(13.dp)) {

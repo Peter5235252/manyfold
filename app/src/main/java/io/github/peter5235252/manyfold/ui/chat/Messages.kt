@@ -35,7 +35,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -52,7 +55,8 @@ import io.github.peter5235252.manyfold.data.Role
 import io.github.peter5235252.manyfold.ui.CommandState
 import io.github.peter5235252.manyfold.ui.PendingCommand
 import io.github.peter5235252.manyfold.ui.StreamingTextState
-import io.github.peter5235252.manyfold.ui.components.providerColor
+import io.github.peter5235252.manyfold.ui.components.ProviderBadge
+import io.github.peter5235252.manyfold.ui.components.TerminalBadge
 
 @Composable
 fun MessageList(
@@ -127,20 +131,26 @@ private fun UserMessage(text: String) {
     val density = LocalDensity.current
     val containerWidthPx = LocalWindowInfo.current.containerSize.width
     val maxBubbleWidth = with(density) { (containerWidthPx * 0.84f).toDp() }
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp)
+    val gradient = remember(scheme.primary, scheme.tertiary) {
+        Brush.linearGradient(listOf(scheme.primary, lerp(scheme.primary, scheme.tertiary, 0.32f)))
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
     ) {
-        Surface(
-            modifier = Modifier.widthIn(max = maxBubbleWidth),
-            color = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 5.dp, bottomStart = 18.dp),
+        Box(
+            modifier = Modifier
+                .widthIn(max = maxBubbleWidth)
+                .clip(shape)
+                .background(gradient),
         ) {
             Text(
                 text = text,
-                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 22.sp),
+                color = scheme.onPrimary,
             )
         }
     }
@@ -159,26 +169,37 @@ private fun AssistantMessage(
         message.modelId.takeIf { it.isNotBlank() }?.let(ModelCatalog::byId)
     }
     val label = model?.displayName ?: "Assistant"
-    val dotColor = if (model != null) providerColor(model.provider) else MaterialTheme.colorScheme.outline
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(start = 2.dp, bottom = 6.dp),
+            modifier = Modifier.padding(start = 0.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(7.dp).background(dotColor, CircleShape))
-            Spacer(Modifier.width(6.dp))
+            if (model != null) {
+                ProviderBadge(model.provider, size = 20.dp)
+            } else {
+                Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.outline, CircleShape))
+            }
+            Spacer(Modifier.width(7.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
             )
         }
 
         if (isStreaming && streamingText != null) {
             StreamingBody(streamingText)
         } else {
+            if (message.searchQueries.isNotEmpty() || message.sources.isNotEmpty()) {
+                SearchSummaryCard(
+                    queries = message.searchQueries,
+                    sources = message.sources,
+                    searching = false,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+            }
             if (message.reasoning.isNotBlank()) {
                 ReasoningBlock(message.reasoning)
             }
@@ -200,6 +221,19 @@ private fun AssistantMessage(
 private fun StreamingBody(streamingText: StreamingTextState) {
     val reasoning = streamingText.reasoning
     val content = streamingText.content
+    val searching = streamingText.searching
+    val queries = streamingText.searchQueries
+    val sources = streamingText.searchSources
+    val hasSearch = searching || queries.isNotEmpty() || sources.isNotEmpty()
+
+    if (hasSearch) {
+        SearchSummaryCard(
+            queries = queries,
+            sources = sources,
+            searching = searching,
+            modifier = Modifier.padding(bottom = 10.dp),
+        )
+    }
     if (reasoning.isNotEmpty()) {
         ReasoningBlock(reasoning)
     }
@@ -212,7 +246,7 @@ private fun StreamingBody(streamingText: StreamingTextState) {
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.fillMaxWidth(),
         )
-    } else {
+    } else if (!hasSearch && !searching) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(
                 modifier = Modifier.size(13.dp),
@@ -226,6 +260,20 @@ private fun StreamingBody(streamingText: StreamingTextState) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    } else if (reasoning.isNotEmpty() && !searching) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(13.dp),
+                strokeWidth = 1.6.dp,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "Thinking…",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -234,20 +282,30 @@ private fun ReasoningBlock(reasoning: String) {
     var expanded by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { expanded = !expanded }
-                .padding(horizontal = 11.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
         ) {
-            Text(
-                text = if (expanded) "Thinking ▾" else "Thinking ▸",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f), CircleShape),
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = if (expanded) "Thinking ▾" else "Thinking ▸",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
             if (expanded) {
                 Spacer(Modifier.size(6.dp))
                 Text(
@@ -268,21 +326,21 @@ private fun ToolResultCard(message: ChatMessage) {
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(start = 2.dp, bottom = 6.dp),
+            modifier = Modifier.padding(start = 0.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(7.dp).background(providerColor(ProviderId.LOCAL), CircleShape))
-            Spacer(Modifier.width(6.dp))
+            TerminalBadge(size = 22.dp)
+            Spacer(Modifier.width(7.dp))
             Text(
                 text = "Desktop · exit ${message.exitCode ?: "?"}",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
             )
         }
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surfaceVariant,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
             shape = RoundedCornerShape(12.dp),
         ) {
             Box(
@@ -314,17 +372,17 @@ private fun CommandApprovalCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(providerColor(ProviderId.LOCAL), CircleShape))
+                TerminalBadge(size = 24.dp)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = "Desktop command",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
                 )
                 if (command.state == CommandState.PENDING) {
@@ -332,6 +390,12 @@ private fun CommandApprovalCard(
                         text = "Needs approval",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier
+                            .background(
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
+                                RoundedCornerShape(8.dp),
+                            )
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
             }
@@ -375,11 +439,27 @@ private fun CommandApprovalCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = if (command.exitCode == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                CommandState.FAILED -> Text(
-                    text = command.error ?: "Could not run the command.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                CommandState.FAILED -> Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = command.error ?: "Could not run the command.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.size(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = { onCancel(command.id) }) { Text("Dismiss") }
+                        Spacer(Modifier.width(4.dp))
+                        Button(
+                            onClick = { onApprove(command.id) },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+                        ) { Text("Retry") }
+                    }
+                }
                 CommandState.CANCELLED -> Text(
                     text = "Cancelled.",
                     style = MaterialTheme.typography.bodySmall,

@@ -33,6 +33,12 @@ class SettingsStore(context: Context) {
             prefs.edit { putString(KEY_LOCAL_MODEL, value.trim()) }
         }
 
+    var webSearchEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WEB_SEARCH, true)
+        set(value) {
+            prefs.edit { putBoolean(KEY_WEB_SEARCH, value) }
+        }
+
     fun secret(provider: ProviderId): String? {
         if (provider == ProviderId.DEMO) return null
         return secrets.get(secretName(provider))?.takeIf { it.isNotBlank() }
@@ -112,5 +118,6 @@ class SettingsStore(context: Context) {
         private const val KEY_DESKTOP_NAME = "desktop_name"
         private const val KEY_DESKTOP_URL = "desktop_url"
         private const val KEY_DESKTOP_TOOLS = "desktop_tools_enabled"
+        private const val KEY_WEB_SEARCH = "web_search_enabled"
     }
 }

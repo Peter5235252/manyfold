@@ -2,6 +2,7 @@ package io.github.peter5235252.manyfold.data.provider
 
 import io.github.peter5235252.manyfold.data.ChatMessage
 import io.github.peter5235252.manyfold.data.ModelSpec
+import io.github.peter5235252.manyfold.data.SearchSource
 import io.github.peter5235252.manyfold.data.optText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,13 +25,21 @@ data class ProviderRequest(
     val apiKey: String?,
     val localBaseUrl: String? = null,
     val localModel: String? = null,
-    /** Optional system instructions, e.g. the desktop shell tool protocol. */
+    /** System instructions, always prefixed with the current date/time. */
     val systemPrompt: String? = null,
+    /** Whether provider-native web search should be enabled for this request. */
+    val webSearchEnabled: Boolean = false,
 )
 
 sealed interface ProviderEvent {
     data class TextDelta(val text: String) : ProviderEvent
     data class ReasoningDelta(val text: String) : ProviderEvent
+    /** Incremental web-search activity: queries, sources, and whether a search is in progress. */
+    data class Search(
+        val queries: List<String> = emptyList(),
+        val sources: List<SearchSource> = emptyList(),
+        val active: Boolean = false,
+    ) : ProviderEvent
     data object Done : ProviderEvent
 }
 

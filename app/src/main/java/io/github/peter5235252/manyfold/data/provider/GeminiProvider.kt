@@ -1,6 +1,7 @@
 package io.github.peter5235252.manyfold.data.provider
 
 import io.github.peter5235252.manyfold.data.Role
+import io.github.peter5235252.manyfold.data.SearchSource
 import io.github.peter5235252.manyfold.data.optText
 import io.github.peter5235252.manyfold.data.providerContent
 import kotlinx.coroutines.flow.Flow
@@ -50,6 +51,9 @@ class GeminiProvider(private val client: OkHttpClient) : ChatProvider {
                 JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))),
             )
         }
+        if (request.webSearchEnabled) {
+            body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+        }
         return body
     }
 
@@ -63,7 +67,35 @@ class GeminiProvider(private val client: OkHttpClient) : ChatProvider {
         }
 
         val candidate = json.optJSONArray("candidates")?.optJSONObject(0) ?: return emptyList()
-        val events = ArrayList<ProviderEvent>(2)
+        val events = ArrayList<ProviderEvent>(4)
+
+        // Grounding with Google Search: queries and web sources arrive in
+        // groundingMetadata, usually on the final chunks.
+        val grounding = candidate.optJSONObject("groundingMetadata")
+        if (grounding != null) {
+            val queries = LinkedHashSet<String>()
+            grounding.optJSONArray("webSearchQueries")?.let { array ->
+                for (i in 0 until array.length()) {
+                    val value = if (array.isNull(i)) "" else array.optString(i)
+                    if (value.isNotBlank()) queries += value.trim()
+                }
+            }
+            val sources = LinkedHashMap<String, SearchSource>()
+            grounding.optJSONArray("groundingChunks")?.let { chunks ->
+                for (i in 0 until chunks.length()) {
+                    val chunk = chunks.optJSONObject(i) ?: continue
+                    val web = chunk.optJSONObject("web") ?: chunk.optJSONObject("retrievedContext") ?: continue
+                    val url = web.optText("uri").ifBlank { web.optText("url") }
+                    if (!url.startsWith("http://") && !url.startsWith("https://")) continue
+                    val title = web.optText("title").ifBlank { hostOf(url) }
+                    sources.putIfAbsent(url, SearchSource(url, title))
+                }
+            }
+            if (queries.isNotEmpty() || sources.isNotEmpty()) {
+                events += ProviderEvent.Search(queries.toList(), sources.values.toList(), active = false)
+            }
+        }
+
         val parts = candidate.optJSONObject("content")?.optJSONArray("parts")
         if (parts != null) {
             for (i in 0 until parts.length()) {
@@ -85,4 +117,7 @@ class GeminiProvider(private val client: OkHttpClient) : ChatProvider {
         }
         return events
     }
+
+    private fun hostOf(url: String): String =
+        runCatching { java.net.URI(url).host?.removePrefix("www.") }.getOrNull()?.takeIf { it.isNotBlank() } ?: url.take(40)
 }

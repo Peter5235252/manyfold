@@ -75,7 +75,21 @@ class ConversationStore(context: Context) {
                             .put("createdAt", message.createdAt)
                             .put("isError", message.isError)
                             .put("toolName", message.toolName ?: JSONObject.NULL)
-                            .put("exitCode", message.exitCode ?: JSONObject.NULL),
+                            .put("exitCode", message.exitCode ?: JSONObject.NULL)
+                            .put("searchQueries", JSONArray(message.searchQueries))
+                            .put(
+                                "sources",
+                                JSONArray().apply {
+                                    message.sources.forEach { source ->
+                                        put(
+                                            JSONObject()
+                                                .put("url", source.url)
+                                                .put("title", source.title)
+                                                .put("snippet", source.snippet),
+                                        )
+                                    }
+                                },
+                            ),
                     )
                 }
             },
@@ -110,6 +124,30 @@ class ConversationStore(context: Context) {
                         isError = m.optBoolean("isError", false),
                         toolName = m.optText("toolName").takeIf { it.isNotBlank() },
                         exitCode = if (m.isNull("exitCode")) null else m.optInt("exitCode"),
+                        searchQueries = m.optJSONArray("searchQueries")?.let { array ->
+                            buildList {
+                                for (q in 0 until array.length()) {
+                                    val value = if (array.isNull(q)) "" else array.optString(q)
+                                    if (value.isNotBlank()) add(value)
+                                }
+                            }
+                        }.orEmpty(),
+                        sources = m.optJSONArray("sources")?.let { array ->
+                            buildList {
+                                for (q in 0 until array.length()) {
+                                    val obj = array.optJSONObject(q) ?: continue
+                                    val url = obj.optText("url")
+                                    if (url.isBlank()) continue
+                                    add(
+                                        SearchSource(
+                                            url = url,
+                                            title = obj.optText("title"),
+                                            snippet = obj.optText("snippet"),
+                                        ),
+                                    )
+                                }
+                            }
+                        }.orEmpty(),
                     ),
                 )
             }

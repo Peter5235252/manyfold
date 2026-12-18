@@ -59,6 +59,8 @@ class ContentBlocksTest {
         assertEquals(ContentBlock.Prose("Checking now."), blocks[0])
         assertEquals(ContentBlock.Code("desktop-exec", "uname -sm"), blocks[1])
         assertTrue((blocks[1] as ContentBlock.Code).isDesktopExec())
+        assertTrue(ContentBlock.Code("desktop_exec", "uname -sm").isDesktopExec())
+        assertTrue(ContentBlock.Code("desktop-exec-command", "uname -sm").isDesktopExec())
         assertFalse(ContentBlock.Code("kotlin", "x").isDesktopExec())
     }
 

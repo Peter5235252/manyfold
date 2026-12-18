@@ -42,6 +42,7 @@ fun ManyfoldApp(viewModel: ChatViewModel) {
             state = state,
             onBack = viewModel::closeSettings,
             onOpenDesktop = viewModel::openDesktop,
+            onToggleWebSearch = viewModel::setWebSearchEnabled,
             onSaveKey = viewModel::saveKey,
             onClearKey = viewModel::clearKey,
             onSaveLocal = viewModel::saveLocalSettings,

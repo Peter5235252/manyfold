@@ -158,7 +158,8 @@ private fun CalloutBlock(block: ContentBlock.Callout, palette: InlinePalette) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = accent.copy(alpha = 0.12f),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.22f)),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -306,8 +307,8 @@ private fun TableBlock(table: ContentBlock.Table, palette: InlinePalette, textCo
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = scheme.surface,
+        shape = RoundedCornerShape(14.dp),
+        color = scheme.surfaceContainerLow,
         border = BorderStroke(1.dp, scheme.outlineVariant),
     ) {
         Box(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
@@ -315,7 +316,7 @@ private fun TableBlock(table: ContentBlock.Table, palette: InlinePalette, textCo
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(scheme.surfaceVariant.copy(alpha = 0.7f)),
+                        .background(scheme.surfaceContainerHighest.copy(alpha = 0.85f)),
                 ) {
                     headerCells.forEachIndexed { column, annotated ->
                         TableCell(
@@ -339,7 +340,7 @@ private fun TableBlock(table: ContentBlock.Table, palette: InlinePalette, textCo
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
-                                if (rowIndex % 2 == 1) scheme.surfaceVariant.copy(alpha = 0.26f) else Color.Transparent,
+                                if (rowIndex % 2 == 1) scheme.surfaceContainerHigh.copy(alpha = 0.42f) else Color.Transparent,
                             ),
                     ) {
                         row.forEachIndexed { column, annotated ->
@@ -434,8 +435,8 @@ internal fun CodeBlock(language: String, code: String) {
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = scheme.surfaceVariant,
-        shape = RoundedCornerShape(12.dp),
+        color = scheme.surfaceContainerHighest,
+        shape = RoundedCornerShape(14.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(

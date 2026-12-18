@@ -1,5 +1,6 @@
 package io.github.peter5235252.manyfold.ui.chat
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +40,7 @@ import io.github.peter5235252.manyfold.data.ModelCatalog
 import io.github.peter5235252.manyfold.data.ModelSpec
 import io.github.peter5235252.manyfold.data.ProviderId
 import io.github.peter5235252.manyfold.ui.ChatUiState
-import io.github.peter5235252.manyfold.ui.components.providerColor
+import io.github.peter5235252.manyfold.ui.components.ProviderBadge
 import io.github.peter5235252.manyfold.ui.isModelReady
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -53,7 +54,7 @@ fun ModelPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.outlineVariant) },
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -99,10 +100,10 @@ private fun ProviderHeader(providerId: ProviderId, state: ChatUiState) {
         else -> providerId in state.configuredProviders
     }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 20.dp, top = 14.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(8.dp).background(providerColor(providerId), CircleShape))
+        ProviderBadge(providerId, size = 22.dp)
         Spacer(Modifier.width(8.dp))
         Text(info.name, style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.weight(1f))
@@ -125,8 +126,9 @@ private fun ModelRow(
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(13.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f) else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)) else null,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
@@ -175,7 +177,7 @@ fun HistorySheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.outlineVariant) },
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -218,16 +220,34 @@ private fun HistoryRow(
     onOpen: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     Surface(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else Color.Transparent,
+        shape = RoundedCornerShape(14.dp),
+        color = if (active) scheme.primaryContainer.copy(alpha = 0.72f) else scheme.surfaceContainerHigh.copy(alpha = 0.6f),
+        border = if (active) BorderStroke(1.dp, scheme.primary.copy(alpha = 0.3f)) else null,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, top = 4.dp, bottom = 4.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .background(
+                        if (active) scheme.primary.copy(alpha = 0.18f) else scheme.surfaceContainerHighest,
+                        RoundedCornerShape(10.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = conversation.title.trim().take(1).uppercase().ifBlank { "#" },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (active) scheme.primary else scheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f).padding(vertical = 6.dp)) {
                 Text(
                     text = conversation.title,

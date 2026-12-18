@@ -55,6 +55,20 @@ Sources: [SIWC overview](https://developers.openai.com/siwc), [OSS overview](htt
 - Off-peak pricing is half of peak (peak: 01:00–04:00 and 06:00–10:00 UTC, Mon–Fri, excluding Chinese public holidays).
 - DeepSeek also offers Responses and Anthropic-format endpoints; v0.1 uses Chat Completions for both hosted DeepSeek and local servers to share one tested parser.
 
+## Server-side web search
+
+When the in-app **Web search** toggle is on (default), Manyfold adds the provider's server-side search tool; no client tool loop or extra API key is required. Each provider's query/source output is normalized into `SearchSource(url, title, snippet)` and shown as a source card.
+
+- **OpenAI:** Responses tool `{"type":"web_search","search_context_size":"medium"}` plus `include:["web_search_call.action.sources"]`; citations arrive in `url_citation` annotations.
+- **Anthropic:** `tools:[{"type":"web_search_20250305","name":"web_search","max_uses":4}]` with `anthropic-version: 2026-10-21`; sources come from `web_search_tool_result` and citation deltas. Web search is billed by Anthropic per 1,000 searches in addition to tokens.
+- **Google:** `tools:[{"google_search":{}}]`; sources come from `groundingMetadata.groundingChunks[].web`. On Gemini 3+ billing is per search query (5,000 free/month shared, then $14/1,000) with a 1,500 requests/day default cap.
+- **DeepSeek:** `tools:[{"type":"deepseek_web_search","name":"deepseek_web_search"}]` on `deepseek-flash`; DeepSeek reports these web tools are not billed beyond token usage. The legacy `deepseek-v4-pro` model does not get the tool.
+- **Local OpenAI-compatible servers / Demo:** no native search. Demo emits a clearly simulated search for UI testing; local servers show no web-search guidance and the toggle has no effect there.
+
+History note: Manyfold sends only the visible text/tool history back on later turns, not provider-side encrypted search/thinking blocks. Server-side search on each turn is therefore handled fresh by the provider (Anthropic's `pause_turn` continuation and DeepSeek's encrypted read-link signatures are not implemented yet).
+
+Sources: [OpenAI web search guide](https://developers.openai.com/api/docs/guides/tools-web-search), [Anthropic web search tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool), [Gemini grounding with Google Search](https://ai.google.dev/gemini-api/docs/google-search), [DeepSeek web tools](https://api-docs.deepseek.com/guides/web_tools).
+
 ## Local OpenAI-compatible servers
 
 - Base URL examples: `http://192.168.1.50:11434` (Ollama), `http://192.168.1.50:8080` (llama.cpp server), `http://192.168.1.50:1234` (LM Studio), `http://gpu-box:8000` (vLLM).

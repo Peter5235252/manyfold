@@ -85,6 +85,37 @@ Limits: 8 KB request bodies, 4,000-char commands, timeout 1–300 s (default 60)
 
 `QrScannerScreen` requests `CAMERA` at runtime, binds a CameraX `Preview` + `ImageAnalysis` (keep-only-latest) to the lifecycle, and decodes the Y plane with ZXing `MultiFormatReader` (`QR_CODE`, `TRY_HARDER`). Frames are repacked to a contiguous row-major luminance buffer to handle row stride padding. Analysis is throttled (120 ms) and stops after the first successful scan. CameraX is initialized only on this screen and unbound/shut down on dispose. No Play Services or ML Kit.
 
+## System prompt, date/time and caching
+
+`SystemPrompt.kt` builds the prompt shared by every adapter and every generation (including tool continuations). The very first line is always:
+
+```text
+Current date and time: Friday, 18 December 2026, 13:00 (afternoon; Europe/Budapest, UTC+01:00).
+```
+
+The timestamp is truncated to the start of the hour (`now.truncatedTo(ChronoUnit.HOURS)`), so it is byte-stable for an hour and provider prompt caches keep hitting; computing it at request time rolls it over at `14:00` without any timer. It is followed by guidance to treat the date/hour as current and never describe dates on or before today as future events, then optional web-search instructions (only when the selected provider/model supports search and the toggle is on) and optional desktop-tool instructions. Adapters place it in OpenAI `instructions`, Anthropic `system`, Gemini `systemInstruction`, and the leading `system` message for DeepSeek/local; the Demo provider ignores it except for detecting desktop mode.
+
+## Web search
+
+Web search is **provider-native** — the app declares the provider's server tool; no search proxy or extra API key is involved:
+
+| Provider | Request addition | Streaming/response parsing |
+|---|---|---|
+| OpenAI Responses | `tools: [{"type":"web_search","search_context_size":"medium"}]`, `include: ["web_search_call.action.sources"]` | `response.output_item.added/done` for `web_search_call` (queries, sources, active), `response.output_text.annotation.added` (`url_citation`), and final `response.completed.output` (web_search_call sources + message annotations) |
+| Anthropic Messages (API version `2026-10-21`) | `tools: [{"type":"web_search_20250305","name":"web_search","max_uses":4}]` | `server_tool_use` block starts the live state; `input_json_delta` exposes the query when complete; `web_search_tool_result` provides URLs/titles; `citations_delta` adds `web_search_result_location` sources |
+| Gemini | `tools: [{"google_search":{}}]` | `groundingMetadata.webSearchQueries` + `groundingChunks[].web` (deduped by URI) |
+| DeepSeek (V4.1 Flash only) | Chat Completions `tools: [{"type":"deepseek_web_search","name":"deepseek_web_search"}]` | `choices[].server_tool_event` (`call_started`/`call_completed`), final `delta.server_tool_calls[].calls[]` (action queries + sources/page) and `delta.annotations[]` (`url_citation`) |
+| Demo | none | Emits a clearly simulated `Search` event with two sample HTTPS sources when web search is on |
+| Local OpenAI-compatible | not supported | — |
+
+Adapters emit incremental `ProviderEvent.Search(queries, sources, active)` events. `ChatViewModel.runGeneration` merges queries/sources (ordered, deduped by URL) into `StreamingTextState` so the live card updates without touching `ChatUiState`; on settle the same lists are stored on the assistant `ChatMessage` (persisted in `conversations.json`) and rendered by `SearchSummaryCard` above the answer. `SearchSummaryCard` shows the query, source count, up to four numbered clickable source rows (http/https only via `LocalUriHandler`) and a **Show all N sources** toggle.
+
+Tool-call reliability: `desktop-exec` fences are recognized with `desktop-exec`, `desktop_exec` and `desktop-exec-command` tags, a leading `$ ` is stripped, the prompt forbids alternate JSON/XML syntax, and failed desktop commands now expose **Retry** (re-runs the same approved command) and **Dismiss** in the card. Pending approval state remains in memory only.
+
+## Visual system
+
+The visual refresh is static and dependency-free: full Material 3 surface-container palette, graded `BrandMark`, tinted `ProviderBadge` tiles in the top bar, picker, settings and message labels, gradient user bubbles and send button, soft radial empty-state glow, layered `surfaceContainerLow/High/Highest` cards, terminal/globe/tool badges, richer reasoning cards, Markdown tables/callouts and search cards. No blur, large bitmaps, animated backgrounds or dynamic color are used; streaming still renders one plain `Text`.
+
 ## Canonical types
 
 - `ChatMessage(id, role[USER|ASSISTANT|TOOL], content, reasoning, modelId, createdAt, isError, toolName?, exitCode?)`

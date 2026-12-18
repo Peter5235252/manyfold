@@ -59,6 +59,8 @@ class SystemPromptTest {
         assertTrue(plain.contains("hour-precise"))
         assertTrue(plain.contains("authoritative"))
         assertTrue(plain.contains("Do not question, doubt, or add caveats about this date or clock accuracy"))
+        assertTrue(plain.contains("straw-man counterarguments"))
+        assertTrue(plain.contains("Answer the user's actual question directly"))
         assertFalse(plain.contains("injected"))
         assertFalse(plain.contains("Web search is enabled"))
         assertFalse(plain.contains("desktop-exec"))

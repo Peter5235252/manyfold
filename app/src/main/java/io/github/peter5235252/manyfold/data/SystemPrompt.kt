@@ -52,7 +52,8 @@ object SystemPrompt {
         append(" This hour-precise value comes from the device's system clock and is authoritative. ")
         append("Use it as the current date and hour when interpreting relative dates and judging whether information is recent; ")
         append("never describe dates on or before today as future events. ")
-        append("Do not question, doubt, or add caveats about this date or clock accuracy unless the user asks about clock reliability.")
+        append("Do not question, doubt, or add caveats about this date or clock accuracy unless the user asks about clock reliability. ")
+        append("Answer the user's actual question directly. Do not invent naïve misinterpretations, straw-man counterarguments, or 'what it is not' disclaimers, and do not patronize the user with obvious clarifications they did not ask for.")
         if (webSearchEnabled) {
             append("\n\nWeb search is enabled. Use it for recent events, releases, prices, schedules, and anything time-sensitive. Cite the sources you use.")
         }

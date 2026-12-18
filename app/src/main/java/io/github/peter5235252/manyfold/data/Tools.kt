@@ -1,7 +1,9 @@
 package io.github.peter5235252.manyfold.data
 
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetAddress
@@ -20,6 +22,8 @@ data class ToolSpec(
 data class ToolOutcome(
     val content: String,
     val isError: Boolean = false,
+    val searchQueries: List<String> = emptyList(),
+    val searchSources: List<SearchSource> = emptyList(),
 )
 
 fun parseToolArguments(raw: String): JSONObject =
@@ -94,7 +98,41 @@ internal fun ToolSpec.toAnthropicTool(): JSONObject = JSONObject()
 internal fun ToolSpec.toGeminiFunctionDeclaration(): JSONObject = JSONObject()
     .put("name", name)
     .put("description", description)
-    .put("parameters", parameters)
+    .put("parameters", geminiCompatibleSchema(parameters))
+
+/** Gemini's OpenAPI-style function schema rejects JSON Schema keywords such as additionalProperties. */
+internal fun geminiCompatibleSchema(schema: JSONObject): JSONObject {
+    val out = JSONObject()
+    val keys = schema.keys()
+    while (keys.hasNext()) {
+        val key = keys.next()
+        if (key == "additionalProperties" || key.startsWith("$")) continue
+        when (val value = schema.opt(key)) {
+            is JSONObject -> out.put(key, geminiCompatibleSchema(value))
+            is JSONArray -> out.put(key, JSONArray().apply {
+                for (i in 0 until value.length()) {
+                    when (val item = value.opt(i)) {
+                        is JSONObject -> put(geminiCompatibleSchema(item))
+                        is JSONArray -> put(geminiCompatibleArray(item))
+                        else -> put(item)
+                    }
+                }
+            })
+            else -> if (value != null) out.put(key, value)
+        }
+    }
+    return out
+}
+
+private fun geminiCompatibleArray(array: JSONArray): JSONArray = JSONArray().apply {
+    for (i in 0 until array.length()) {
+        when (val item = array.opt(i)) {
+            is JSONObject -> put(geminiCompatibleSchema(item))
+            is JSONArray -> put(geminiCompatibleArray(item))
+            else -> put(item)
+        }
+    }
+}
 
 private fun schemaObject(required: List<String>, properties: Map<String, JSONObject>): JSONObject {
     val props = JSONObject()
@@ -124,7 +162,17 @@ class BuiltInTools(
         githubToolsEnabled: Boolean,
         webFetchEnabled: Boolean = true,
         desktopEnabled: Boolean = false,
+        clientWebSearchEnabled: Boolean = false,
     ): List<ToolSpec> = buildList {
+        if (clientWebSearchEnabled) {
+            add(
+                ToolSpec(
+                    "web_search",
+                    "Search the public web for current events, releases, prices, schedules and recent facts. Returns titles, URLs and summaries to cite. Use this before answering time-sensitive questions.",
+                    schemaObject(listOf("query"), mapOf("query" to stringSchema("Web search query"))),
+                ),
+            )
+        }
         if (githubConnected && githubToolsEnabled) {
             add(
                 ToolSpec(
@@ -280,7 +328,7 @@ class BuiltInTools(
         }
     }
 
-    fun execute(call: ToolCall, githubToken: String?): ToolOutcome {
+    fun execute(call: ToolCall, githubToken: String?, deepSeekApiKey: String? = null): ToolOutcome {
         val args = parseToolArguments(call.arguments)
         return try {
             when (call.name) {
@@ -357,6 +405,30 @@ class BuiltInTools(
                 "github_get_workflow_logs" -> githubNeed(token = githubToken) { token ->
                     github.workflowLogs(token, args.req("repo"), args.reqLong("run_id"))
                 }
+                "web_search" -> {
+                    val apiKey = deepSeekApiKey?.takeIf { it.isNotBlank() }
+                        ?: return ToolOutcome("DeepSeek API key is missing. Add it in Settings.", isError = true)
+                    val query = args.req("query")
+                    val items = DeepSeekSearch.search(apiKey, query)
+                    if (items.isEmpty()) {
+                        ToolOutcome("No web results for \"$query\".")
+                    } else {
+                        val content = buildString {
+                            append("Web results for \"").append(query).append("\":\n")
+                            items.forEachIndexed { index, item ->
+                                append("${index + 1}. ").append(item.title.ifBlank { item.url }).append('\n')
+                                append("   URL: ").append(item.url).append('\n')
+                                val summary = item.summary.ifBlank { item.snippet }.take(900)
+                                if (summary.isNotBlank()) append("   ").append(summary).append('\n')
+                            }
+                        }.take(12_000)
+                        ToolOutcome(
+                            content = content,
+                            searchQueries = listOf(query),
+                            searchSources = items.map { SearchSource(it.url, it.title, it.snippet.take(240)) },
+                        )
+                    }
+                }
                 "desktop_exec" -> ToolOutcome("Desktop commands require approval in the app.", isError = true)
                 "fetch_url" -> WebFetch.fetch(args.req("url"))
                 else -> ToolOutcome("Unknown tool: ${call.name}", isError = true)
@@ -387,6 +459,73 @@ class BuiltInTools(
 
     private fun JSONObject.reqLong(name: String): Long =
         optLong(name, 0L).takeIf { it > 0L } ?: throw IllegalArgumentException("Missing or invalid number: $name")
+}
+
+data class DeepSeekSearchItem(
+    val title: String,
+    val url: String,
+    val snippet: String = "",
+    val summary: String = "",
+)
+
+/**
+ * DeepSeek standalone Search API, used as a client tool when native function
+ * tools are active (DeepSeek's server deep-thinking search hides client tools
+ * from the model when mixed in the same request).
+ */
+object DeepSeekSearch {
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .callTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
+
+    fun search(apiKey: String, query: String, count: Int = 6): List<DeepSeekSearchItem> {
+        val body = JSONObject()
+            .put("query", query.take(10_000))
+            .put("count", count.coerceIn(1, 50))
+            .put("need_content", false)
+            .toString()
+        val request = Request.Builder()
+            .url("https://api.deepseek.com/v1/tools/search")
+            .header("Authorization", "Bearer $apiKey")
+            .header("Content-Type", "application/json")
+            .header("User-Agent", "Manyfold")
+            .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body.string()
+            if (!response.isSuccessful) {
+                val detail = runCatching { JSONObject(raw).optJSONObject("error")?.optText("message") }.getOrNull()
+                throw IllegalStateException(
+                    detail?.takeIf { it.isNotBlank() } ?: "Web search failed (HTTP ${response.code}).",
+                )
+            }
+            return parseResults(raw)
+        }
+    }
+
+    internal fun parseResults(raw: String): List<DeepSeekSearchItem> {
+        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyList()
+        val array = root.optJSONArray("results") ?: return emptyList()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val url = obj.optText("url")
+                if (!url.startsWith("http://") && !url.startsWith("https://")) continue
+                add(
+                    DeepSeekSearchItem(
+                        title = obj.optText("title").ifBlank { url },
+                        url = url,
+                        snippet = obj.optText("snippet"),
+                        summary = obj.optText("summary"),
+                    ),
+                )
+            }
+        }
+    }
 }
 
 /** Safe public URL fetcher: blocks private/loopback hosts and returns readable text. */

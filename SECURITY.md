@@ -61,6 +61,11 @@ Out of scope: vulnerabilities in model providers’ servers, third-party local i
 - GitHub tokens are encrypted with Android Keystore like API keys. The GitHub UI is read-first; model tools can only call read endpoints (`search_repos`, `list_tree`, `read_file`, `search_code`, list/get issues and pulls, pull diff, workflow runs/logs). No automatic comments, commits or PR creation exist. Connected repo/issue/PR context is sent to the selected model provider explicitly when attached and sent.
 - Model tools are off only if the user disables **Model tools**; GitHub tools additionally require **GitHub tools** and a connected account. Tool calls/results are persisted locally in conversation JSON and shown as cards.
 
+## Web search and reasoning requests
+
+- DeepSeek with client tools enabled calls the standalone DeepSeek Search API (`POST https://api.deepseek.com/v1/tools/search`) with the user’s DeepSeek key; search requests are billed by DeepSeek per successful search ($0.75/1,000 at the time of writing) unlike the zero-extra-cost server-side `deepseek_web_search` tool. Queries and returned source metadata are stored with the reply like other provider search results.
+- Reasoning effort selections are sent directly as provider-native request parameters (OpenAI `reasoning.effort`, Anthropic `output_config.effort`, Gemini `thinkingConfig.thinkingLevel`, DeepSeek `reasoning_effort`). They change token usage/latency and are stored as non-secret local preferences.
+
 ## Known limitations
 
 - **Chat history is not separately encrypted at rest.** It relies on the Android sandbox and OS file-based encryption; root/compromised OS can read it. Do not paste long-lived secrets into prompts on rooted or shared devices. Encrypted storage (SQLCipher or equivalent) is planned.

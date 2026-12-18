@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import io.github.peter5235252.manyfold.data.Attachment
 import io.github.peter5235252.manyfold.data.AttachmentKind
 import io.github.peter5235252.manyfold.data.ModelSpec
+import io.github.peter5235252.manyfold.data.reasoningEffortLabel
 import io.github.peter5235252.manyfold.ui.ChatUiState
 import io.github.peter5235252.manyfold.ui.StreamingTextState
 import io.github.peter5235252.manyfold.ui.components.BrandMark
@@ -92,6 +93,7 @@ fun ChatScreen(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onShowModelPicker: (Boolean) -> Unit,
+    onOpenReasoningPicker: () -> Unit,
     onShowHistory: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     onNewChat: () -> Unit,
@@ -143,6 +145,10 @@ fun ChatScreen(
             onShowHistory = onShowHistory,
             onOpenSettings = onOpenSettings,
         )
+
+        if (state.selectedModel.reasoningEfforts.isNotEmpty()) {
+            ReasoningChip(effort = state.reasoningEffort, onClick = onOpenReasoningPicker)
+        }
 
         if (bannerText != null) {
             Banner(
@@ -236,6 +242,45 @@ private fun ChatTopBar(
         }
         IconButton(onClick = onOpenSettings, modifier = Modifier.size(42.dp)) {
             Icon(Icons.Filled.Settings, contentDescription = "Settings", modifier = Modifier.size(21.dp))
+        }
+    }
+}
+
+@Composable
+private fun ReasoningChip(effort: String?, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.End,
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 8.dp, end = 5.dp, top = 3.dp, bottom = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Reasoning",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = reasoningEffortLabel(effort),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    contentDescription = "Change reasoning effort",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
         }
     }
 }

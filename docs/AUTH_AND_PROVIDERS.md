@@ -62,7 +62,7 @@ When the in-app **Web search** toggle is on (default), Manyfold adds the provide
 - **OpenAI:** Responses tool `{"type":"web_search","search_context_size":"medium"}` plus `include:["web_search_call.action.sources"]`; citations arrive in `url_citation` annotations.
 - **Anthropic:** `tools:[{"type":"web_search_20250305","name":"web_search","max_uses":4}]` with `anthropic-version: 2026-10-21`; sources come from `web_search_tool_result` and citation deltas. Web search is billed by Anthropic per 1,000 searches in addition to tokens.
 - **Google:** `tools:[{"google_search":{}}]`; sources come from `groundingMetadata.groundingChunks[].web`. On Gemini 3+ billing is per search query (5,000 free/month shared, then $14/1,000) with a 1,500 requests/day default cap.
-- **DeepSeek:** `tools:[{"type":"deepseek_web_search","name":"deepseek_web_search"}]` on `deepseek-flash`; DeepSeek reports these web tools are not billed beyond token usage. The legacy `deepseek-v4-pro` model does not get the tool.
+- **DeepSeek:** when Model tools is off, `tools:[{"type":"deepseek_web_search","name":"deepseek_web_search"}]` on `deepseek-flash` (not billed beyond token usage). When client function tools are active, DeepSeek’s server deep-thinking search hides them, so the app instead exposes a client `web_search` tool backed by `POST https://api.deepseek.com/v1/tools/search` (DeepSeek Search API, billed per successful request; requires the DeepSeek API key). The legacy `deepseek-v4-pro` model does not get provider-native web search.
 - **Local OpenAI-compatible servers / Demo:** no native search. Demo emits a clearly simulated search for UI testing; local servers show no web-search guidance and the toggle has no effect there.
 
 History note: Manyfold sends only the visible text/tool history back on later turns, not provider-side encrypted search/thinking blocks. Server-side search on each turn is therefore handled fresh by the provider (Anthropic's `pause_turn` continuation and DeepSeek's encrypted read-link signatures are not implemented yet).
@@ -79,6 +79,13 @@ Sources: [OpenAI web search guide](https://developers.openai.com/api/docs/guides
 - Provider-native function tools are added only when **Model tools** is on: OpenAI Responses `tools:[{type:function,name,description,parameters}]`; Anthropic `tools` with `input_schema`; Gemini `functionDeclarations`; DeepSeek/local Chat Completions `tools` with `{type:function,function:{...}}`. Server-side web-search tools are appended alongside.
 - Tool results are sent as OpenAI `function_call_output`, Anthropic `tool_result`, Gemini `functionResponse`, and Chat Completions role `tool` with `tool_call_id`.
 - Attachments: OpenAI `input_image`/`input_file`; Anthropic image/document blocks; Gemini `inline_data`; DeepSeek/local `image_url` data URLs (PDF pages rendered as images via Android `PdfRenderer` when no native PDF block exists). Text/Office/GitHub context is extracted or composed locally and appended as labelled text.
+
+## Reasoning effort parameters
+
+- **OpenAI Responses:** `reasoning: {"effort": "..."}`. GPT-6.3 Astra and GPT-6.2 Sol refuse `none`; GPT-6.1 Terra and GPT-6 Luna accept `none`; all support `low`/`medium`/`high`/`xhigh`/`max`.
+- **Anthropic Messages:** `output_config: {"effort": "low|medium|high|xhigh|max"}` (API version `2026-10-21`). Fable 5.2 and Opus 5.5 always think; Haiku/Opus default to `medium`, others `high`.
+- **Gemini `generateContent`:** `generationConfig.thinkingConfig.thinkingLevel`. Gemini 4 Carbon supports `low`/`medium`/`high`; Neon and Hydrogen add `xhigh`.
+- **DeepSeek Chat Completions:** `reasoning_effort` with `none`/`low`/`high`/`max` (other aliases map to the nearest supported level; default `high`).
 
 ## Local OpenAI-compatible servers
 

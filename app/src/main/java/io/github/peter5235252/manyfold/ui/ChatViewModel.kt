@@ -104,6 +104,8 @@ data class ChatUiState(
     val desktopNotice: String? = null,
     val pendingCommands: List<PendingCommand> = emptyList(),
     val webSearchEnabled: Boolean = true,
+    val reasoningEffort: String? = null,
+    val showReasoningPicker: Boolean = false,
     // Attachments waiting to be sent
     val pendingAttachments: List<Attachment> = emptyList(),
     val attachmentBusy: Boolean = false,
@@ -158,6 +160,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             desktopUrl = settings.desktopUrl,
             desktopToolsEnabled = settings.desktopName != null && settings.desktopToolsEnabled,
             webSearchEnabled = settings.webSearchEnabled,
+            reasoningEffort = settings.reasoningEffort(settings.selectedModelId),
             toolsEnabled = settings.toolsEnabled,
             githubConnected = settings.githubConnected,
             githubLogin = settings.githubLogin,
@@ -201,11 +204,34 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun onSelectModel(modelId: String) {
         val model = ModelCatalog.byId(modelId)
         settings.selectedModelId = model.id
-        _ui.update { it.copy(selectedModelId = model.id, showModelPicker = false, banner = null) }
+        _ui.update {
+            it.copy(
+                selectedModelId = model.id,
+                reasoningEffort = settings.reasoningEffort(model.id),
+                showModelPicker = false,
+                banner = null,
+            )
+        }
     }
 
     fun onShowModelPicker(show: Boolean) {
         _ui.update { it.copy(showModelPicker = show) }
+    }
+
+    fun onShowReasoningPicker(show: Boolean) {
+        _ui.update { it.copy(showReasoningPicker = show) }
+    }
+
+    fun onSelectReasoningEffort(effort: String?) {
+        val model = _ui.value.selectedModel
+        val normalized = effort?.takeIf { it in model.reasoningEfforts }
+        settings.saveReasoningEffort(model.id, normalized)
+        _ui.update {
+            it.copy(
+                reasoningEffort = normalized,
+                showReasoningPicker = false,
+            )
+        }
     }
 
     fun onShowHistory(show: Boolean) {
@@ -387,7 +413,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val requestMessages = trimForRequest((existing?.messages ?: emptyList()) + userMessage)
         val systemPrompt = systemPromptFor(model)
         val webSearchActive = state.webSearchEnabled && webSearchSupported(model)
-        val tools = toolSpecsFor()
+        val tools = toolSpecsFor(model)
 
         _ui.update {
             it.copy(
@@ -463,6 +489,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     systemPrompt = systemPrompt,
                     webSearchEnabled = webSearchEnabled,
                     tools = tools,
+                    reasoningEffort = settings.reasoningEffort(model.id),
                 )
                 providerRequest to ProviderRegistry.forProvider(model.provider)
             }
@@ -574,7 +601,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         depth: Int,
         exhausted: Boolean,
     ) {
-        val token = withContext(Dispatchers.IO) { settings.githubToken() }
+        val (token, deepSeekKey) = withContext(Dispatchers.IO) {
+            settings.githubToken() to settings.secret(ProviderId.DEEPSEEK)
+        }
         val state = _ui.value
         val conversation = state.conversations.firstOrNull { it.id == conversationId } ?: return
         val sourceAssistantId = conversation.messages.lastOrNull { message ->
@@ -583,6 +612,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val now = System.currentTimeMillis()
         val resultMessages = ArrayList<ChatMessage>(calls.size)
         val pendingNew = ArrayList<PendingCommand>()
+        val searchAssistantQueries = LinkedHashSet<String>()
+        val searchAssistantSources = LinkedHashMap<String, SearchSource>()
 
         fun toolMessage(call: ToolCall, content: String, isError: Boolean, exitCode: Int? = null) = ChatMessage(
             id = UUID.randomUUID().toString(),
@@ -636,14 +667,45 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@forEach
             }
-            val outcome = withContext(Dispatchers.IO) { builtInTools.execute(call, token) }
+            val outcome = withContext(Dispatchers.IO) { builtInTools.execute(call, token, deepSeekKey) }
+            if (outcome.searchQueries.isNotEmpty() || outcome.searchSources.isNotEmpty()) {
+                outcome.searchQueries.forEach { query ->
+                    query.trim().takeIf { it.isNotEmpty() }?.let { searchAssistantQueries += it }
+                }
+                outcome.searchSources.forEach { source ->
+                    if (source.url.isNotBlank()) {
+                        val existing = searchAssistantSources[source.url]
+                        searchAssistantSources[source.url] = if (existing == null) source else existing.copy(
+                            title = existing.title.ifBlank { source.title },
+                            snippet = existing.snippet.ifBlank { source.snippet },
+                        )
+                    }
+                }
+            }
             resultMessages.add(toolMessage(call, outcome.content, outcome.isError))
+        }
+
+        fun withAssistantSearchMetadata(messages: List<ChatMessage>): List<ChatMessage> {
+            if (searchAssistantQueries.isEmpty() && searchAssistantSources.isEmpty()) return messages
+            return messages.map { message ->
+                if (message.id != sourceAssistantId) return@map message
+                val mergedQueries = LinkedHashSet(message.searchQueries).apply {
+                    addAll(searchAssistantQueries)
+                }
+                val mergedSources = LinkedHashMap<String, SearchSource>()
+                message.sources.forEach { mergedSources[it.url] = it }
+                searchAssistantSources.forEach { (url, source) -> mergedSources.putIfAbsent(url, source) }
+                message.copy(
+                    searchQueries = mergedQueries.toList(),
+                    sources = mergedSources.values.toList(),
+                )
+            }
         }
 
         if (pendingNew.isNotEmpty()) {
             val updatedConversation = conversation.copy(
                 modelId = model.id,
-                messages = conversation.messages + resultMessages,
+                messages = withAssistantSearchMetadata(conversation.messages + resultMessages),
                 updatedAt = now,
             )
             val updatedConversations = state.conversations.map {
@@ -671,7 +733,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         )
         val updatedConversation = conversation.copy(
             modelId = model.id,
-            messages = conversation.messages + resultMessages + placeholder,
+            messages = withAssistantSearchMetadata(conversation.messages + resultMessages) + placeholder,
             updatedAt = now,
         )
         val updatedConversations = state.conversations.map {
@@ -680,7 +742,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val requestMessages = trimForRequest(updatedConversation.messages.dropLast(1))
         val systemPrompt = systemPromptFor(model)
         val webSearchActive = state.webSearchEnabled && webSearchSupported(model)
-        val tools = if (exhausted) emptyList() else toolSpecsFor()
+        val tools = if (exhausted) emptyList() else toolSpecsFor(model)
         _ui.update {
             it.copy(
                 conversations = updatedConversations,
@@ -884,7 +946,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val requestMessages = trimForRequest(updatedConversation.messages.dropLast(1))
         val systemPrompt = systemPromptFor(model)
         val webSearchActive = state.webSearchEnabled && webSearchSupported(model)
-        val tools = toolSpecsFor()
+        val tools = toolSpecsFor(model)
         _ui.update {
             it.copy(
                 conversations = updatedConversations,
@@ -969,7 +1031,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val requestMessages = trimForRequest(updatedConversation.messages.dropLast(1))
         val systemPrompt = systemPromptFor(model)
         val webSearchActive = _ui.value.webSearchEnabled && webSearchSupported(model)
-        val tools = toolSpecsFor()
+        val tools = toolSpecsFor(model)
 
         _ui.update {
             it.copy(
@@ -1411,14 +1473,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(githubToolsEnabled = enabled) }
     }
 
-    private fun toolSpecsFor(): List<ToolSpec> {
+    private fun toolSpecsFor(model: ModelSpec): List<ToolSpec> {
         val state = _ui.value
         if (!state.toolsEnabled) return emptyList()
+        val deepSeekClientSearch = state.webSearchEnabled && model.provider == ProviderId.DEEPSEEK &&
+            model.id == "deepseek-flash"
         return builtInTools.specs(
             githubConnected = state.githubConnected,
             githubToolsEnabled = state.githubToolsEnabled,
             webFetchEnabled = true,
             desktopEnabled = state.desktopToolsEnabled && state.desktopName != null,
+            clientWebSearchEnabled = deepSeekClientSearch,
         )
     }
 

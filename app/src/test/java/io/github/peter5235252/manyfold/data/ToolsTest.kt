@@ -108,6 +108,22 @@ class ToolsTest {
     }
 
     @Test
+    fun `client web search tool is gated and parses deepseek search results`() {
+        val tools = BuiltInTools()
+        assertTrue(tools.specs(githubConnected = false, githubToolsEnabled = false, clientWebSearchEnabled = true)
+            .any { it.name == "web_search" })
+        assertFalse(tools.specs(githubConnected = false, githubToolsEnabled = false)
+            .any { it.name == "web_search" })
+        val parsed = DeepSeekSearch.parseResults(
+            """{"results":[{"title":"Fresh news","url":"https://example.com/news","snippet":"Short","summary":"Long summary"},{"title":"Bad","url":"javascript:alert(1)"}]}""",
+        )
+        assertEquals(1, parsed.size)
+        assertEquals("Fresh news", parsed[0].title)
+        assertEquals("https://example.com/news", parsed[0].url)
+        assertEquals("Long summary", parsed[0].summary)
+    }
+
+    @Test
     fun `tool arguments parse safely`() {
         assertEquals("manyfold", parseToolArguments("""{"query":"manyfold"}""").getString("query"))
         assertEquals(0, parseToolArguments("not json").length())

@@ -105,6 +105,9 @@ class OpenAiProvider(private val client: OkHttpClient) : ChatProvider {
             .put("store", false)
             .put("stream", true)
         request.systemPrompt?.takeIf { it.isNotBlank() }?.let { body.put("instructions", it) }
+        request.reasoningEffort?.takeIf { it.isNotBlank() }?.let { effort ->
+            body.put("reasoning", JSONObject().put("effort", effort))
+        }
         val tools = JSONArray()
         request.tools.forEach { tools.put(it.toOpenAiFunction()) }
         if (request.webSearchEnabled) {

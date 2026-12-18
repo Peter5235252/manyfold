@@ -75,6 +75,25 @@ The dev host has a GTX 1660 SUPER with 6 GB VRAM and 15.6 GiB RAM:
 - Tight/partial offload: Gemma 4 12B Unified Q4, Qwen3.5 9B Q4.
 - Not local on this host: Qwen4-35B-A3B, Qwen3.8-27B, DeepSeek V4.1 Flash 1214, GLM-5.3-Flash. Use a hosted API or a larger LAN/Tailscale machine.
 
+## Reasoning effort values (verified 2026-12-18)
+
+The app’s reasoning dial shows **Default** (omit the parameter) plus only the values below. Sources: [OpenAI reasoning guide](https://developers.openai.com/api/docs/guides/reasoning), [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra), [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol), [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra), [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna), [Anthropic effort](https://platform.claude.com/docs/en/build-with-claude/effort), [Anthropic thinking](https://platform.claude.com/docs/en/build-with-claude/thinking), [Gemini thinking levels](https://ai.google.dev/gemini-api/docs/thinking), [DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion).
+
+| Model | API field | Supported efforts |
+|---|---|---|
+| GPT-6.3 Astra | Responses `reasoning.effort` | `low`, `medium`, `high`, `xhigh`, `max` (no `none`) |
+| GPT-6.2 Sol | Responses `reasoning.effort` | `low`, `medium`, `high`, `xhigh`, `max` (no `none`) |
+| GPT-6.1 Terra | Responses `reasoning.effort` | `none`, `low`, `medium`, `high`, `xhigh`, `max` |
+| GPT-6 Luna | Responses `reasoning.effort` | `none`, `low`, `medium`, `high`, `xhigh`, `max` |
+| Claude Fable 5.2 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5 | Messages `output_config.effort` | `low`, `medium`, `high`, `xhigh`, `max` |
+| Gemini 4 Carbon | `generationConfig.thinkingConfig.thinkingLevel` | `low`, `medium`, `high` |
+| Gemini 4 Neon | `generationConfig.thinkingConfig.thinkingLevel` | `low`, `medium`, `high`, `xhigh` |
+| Gemini 4 Hydrogen | `generationConfig.thinkingConfig.thinkingLevel` | `low`, `medium`, `high`, `xhigh` |
+| DeepSeek V4.1 Flash / V4 Pro | Chat Completions `reasoning_effort` | `none`, `low`, `high`, `max` (`medium`/`xhigh` map to `high`; `minimal` maps to `low`) |
+| Local server / Demo | — | Not exposed (backend-dependent) |
+
+Notes: Anthropic’s efforts control adaptive thinking depth (Fable/Opus are always thinking); Claude defaults are `high` except Opus 5.5 and Haiku 5.5 (`medium`). Gemini defaults are `medium` on Carbon and `high` on Neon/Hydrogen. OpenAI’s GPT-6.3 Astra / GPT-6.2 Sol reject `none`; GPT-6.1 Terra and GPT-6 Luna accept it. DeepSeek defaults to `high` thinking when omitted.
+
 ## Catalog maintenance rules
 
 1. Never keep a retired ID in the default picker; add it to `deprecatedAliases` instead.

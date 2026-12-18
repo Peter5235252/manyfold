@@ -45,6 +45,22 @@ class SettingsStore(context: Context) {
             prefs.edit { putBoolean(KEY_TOOLS_ENABLED, value) }
         }
 
+    fun reasoningEffort(modelId: String): String? {
+        val model = ModelCatalog.models.firstOrNull { it.id == modelId } ?: return null
+        return prefs.getString(KEY_REASONING_PREFIX + modelId, null)
+            ?.takeIf { it in model.reasoningEfforts }
+    }
+
+    fun saveReasoningEffort(modelId: String, effort: String?) {
+        val model = ModelCatalog.models.firstOrNull { it.id == modelId } ?: return
+        val key = KEY_REASONING_PREFIX + modelId
+        if (effort.isNullOrBlank() || effort !in model.reasoningEfforts) {
+            prefs.edit { remove(key) }
+        } else {
+            prefs.edit { putString(key, effort) }
+        }
+    }
+
     fun secret(provider: ProviderId): String? {
         if (provider == ProviderId.DEMO) return null
         return secrets.get(secretName(provider))?.takeIf { it.isNotBlank() }
@@ -162,6 +178,7 @@ class SettingsStore(context: Context) {
         private const val KEY_DESKTOP_TOOLS = "desktop_tools_enabled"
         private const val KEY_WEB_SEARCH = "web_search_enabled"
         private const val KEY_TOOLS_ENABLED = "tools_enabled"
+        private const val KEY_REASONING_PREFIX = "reasoning_effort_"
         private const val SECRET_GITHUB_TOKEN = "github_token"
         private const val KEY_GITHUB_LOGIN = "github_login"
         private const val KEY_GITHUB_NAME = "github_name"

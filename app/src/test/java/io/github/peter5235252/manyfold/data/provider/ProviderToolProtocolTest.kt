@@ -221,6 +221,7 @@ class ProviderToolProtocolTest {
         val bodyTools = body.getJSONArray("tools")
         assertEquals("github_read_file", bodyTools.getJSONObject(0).getJSONArray("functionDeclarations").getJSONObject(0).getString("name"))
         assertTrue(bodyTools.getJSONObject(1).has("google_search"))
+        assertFalse(body.toString().contains("additionalProperties"))
         val contents = body.getJSONArray("contents")
         val callPart = contents.getJSONObject(0).getJSONArray("parts").getJSONObject(0).getJSONObject("functionCall")
         assertEquals("github_read_file", callPart.getString("name"))
@@ -293,5 +294,54 @@ class ProviderToolProtocolTest {
         assertEquals("call_9", call.id)
         assertEquals("a/b", JSONObject(call.arguments).getString("repo"))
         assertFalse(provider.parseFrame(SseFrame(null, "[DONE]")).any { it is ProviderEvent.ToolCallRequested })
+    }
+
+    @Test
+    fun `deepseek with client tools uses client web search instead of server search`() {
+        val provider = OpenAiCompatibleProvider(client, deepSeek = true)
+        val allTools = io.github.peter5235252.manyfold.data.BuiltInTools().specs(
+            githubConnected = true,
+            githubToolsEnabled = true,
+            clientWebSearchEnabled = true,
+        )
+        val body = provider.buildRequestBody(
+            modelName = "deepseek-flash",
+            messages = listOf(ChatMessage("1", Role.USER, "news?")),
+            deepSeekWebSearch = true,
+            tools = allTools,
+            includeReasoningOnToolCalls = true,
+        )
+        val names = body.getJSONArray("tools").let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it).getJSONObject("function").getString("name") }
+        }
+        assertTrue("web_search" in names)
+        assertTrue("github_search_repos" in names)
+        assertFalse(body.toString().contains("deepseek_web_search"))
+    }
+
+    @Test
+    fun `gemini built-in tool declarations omit unsupported json schema keywords`() {
+        val allTools = io.github.peter5235252.manyfold.data.BuiltInTools().specs(
+            githubConnected = true,
+            githubToolsEnabled = true,
+            webFetchEnabled = true,
+            desktopEnabled = true,
+        )
+        val body = GeminiProvider(client).buildRequestBody(
+            ProviderRequest(
+                ModelCatalog.byId("gemini-4-hydrogen"),
+                listOf(ChatMessage("1", Role.USER, "hi")),
+                apiKey = "test",
+                tools = allTools,
+                webSearchEnabled = true,
+            ),
+        )
+        val declarations = body.getJSONArray("tools").getJSONObject(0).getJSONArray("functionDeclarations")
+        assertEquals(allTools.size, declarations.length())
+        assertFalse(body.toString().contains("additionalProperties"))
+        val readFile = (0 until declarations.length()).map { declarations.getJSONObject(it) }
+            .first { it.getString("name") == "github_read_file" }
+        assertTrue(readFile.getJSONObject("parameters").has("properties"))
+        assertTrue(readFile.getJSONObject("parameters").has("required"))
     }
 }

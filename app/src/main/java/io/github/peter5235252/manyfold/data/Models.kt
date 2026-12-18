@@ -33,6 +33,8 @@ data class ModelSpec(
     /** One short line shown in the picker; details live in docs/MODEL_CATALOG.md. */
     val meta: String,
     val setup: SetupKind = SetupKind.CLOUD_KEY,
+    /** Provider-native reasoning effort values supported by this model. */
+    val reasoningEfforts: List<String> = emptyList(),
 )
 
 /**
@@ -52,20 +54,27 @@ object ModelCatalog {
         ProviderInfo(ProviderId.DEMO, "Demo", "", ""),
     )
 
+    private val OPENAI_MIN_LOW = listOf("low", "medium", "high", "xhigh", "max")
+    private val OPENAI_WITH_NONE = listOf("none", "low", "medium", "high", "xhigh", "max")
+    private val CLAUDE_EFFORTS = listOf("low", "medium", "high", "xhigh", "max")
+    private val GEMINI_CARBON_EFFORTS = listOf("low", "medium", "high")
+    private val GEMINI_XHIGH_EFFORTS = listOf("low", "medium", "high", "xhigh")
+    private val DEEPSEEK_EFFORTS = listOf("none", "low", "high", "max")
+
     val models: List<ModelSpec> = listOf(
-        ModelSpec("gpt-6.3-astra", ProviderId.OPENAI, "GPT-6.3 Astra", "1.05M · $8/$40"),
-        ModelSpec("gpt-6.2-sol", ProviderId.OPENAI, "GPT-6.2 Sol", "1.05M · $2/$10"),
-        ModelSpec("gpt-6.1-terra", ProviderId.OPENAI, "GPT-6.1 Terra", "1.05M · $1/$5"),
-        ModelSpec("gpt-6-luna", ProviderId.OPENAI, "GPT-6 Luna", "1.05M · $0.10/$0.50"),
-        ModelSpec("claude-fable-5-2", ProviderId.ANTHROPIC, "Claude Fable 5.2", "1M · $8/$40"),
-        ModelSpec("claude-opus-5-5", ProviderId.ANTHROPIC, "Claude Opus 5.5", "1M · $4/$20"),
-        ModelSpec("claude-sonnet-5-5", ProviderId.ANTHROPIC, "Claude Sonnet 5.5", "1M · $2/$10"),
-        ModelSpec("claude-haiku-5-5", ProviderId.ANTHROPIC, "Claude Haiku 5.5", "1M · $0.10/$0.50"),
-        ModelSpec("gemini-4-carbon", ProviderId.GEMINI, "Gemini 4 Carbon", "1M · $4/$20"),
-        ModelSpec("gemini-4-neon", ProviderId.GEMINI, "Gemini 4 Neon", "1M · $3/$15"),
-        ModelSpec("gemini-4-hydrogen", ProviderId.GEMINI, "Gemini 4 Hydrogen", "1M · $1.50/$7.50"),
-        ModelSpec("deepseek-flash", ProviderId.DEEPSEEK, "DeepSeek V4.1 Flash", "1M · $0.30/$1.20"),
-        ModelSpec("deepseek-v4-pro", ProviderId.DEEPSEEK, "DeepSeek V4 Pro", "1M · $1.32/$3.96"),
+        ModelSpec("gpt-6.3-astra", ProviderId.OPENAI, "GPT-6.3 Astra", "1.05M · $8/$40", reasoningEfforts = OPENAI_MIN_LOW),
+        ModelSpec("gpt-6.2-sol", ProviderId.OPENAI, "GPT-6.2 Sol", "1.05M · $2/$10", reasoningEfforts = OPENAI_MIN_LOW),
+        ModelSpec("gpt-6.1-terra", ProviderId.OPENAI, "GPT-6.1 Terra", "1.05M · $1/$5", reasoningEfforts = OPENAI_WITH_NONE),
+        ModelSpec("gpt-6-luna", ProviderId.OPENAI, "GPT-6 Luna", "1.05M · $0.10/$0.50", reasoningEfforts = OPENAI_WITH_NONE),
+        ModelSpec("claude-fable-5-2", ProviderId.ANTHROPIC, "Claude Fable 5.2", "1M · $8/$40", reasoningEfforts = CLAUDE_EFFORTS),
+        ModelSpec("claude-opus-5-5", ProviderId.ANTHROPIC, "Claude Opus 5.5", "1M · $4/$20", reasoningEfforts = CLAUDE_EFFORTS),
+        ModelSpec("claude-sonnet-5-5", ProviderId.ANTHROPIC, "Claude Sonnet 5.5", "1M · $2/$10", reasoningEfforts = CLAUDE_EFFORTS),
+        ModelSpec("claude-haiku-5-5", ProviderId.ANTHROPIC, "Claude Haiku 5.5", "1M · $0.10/$0.50", reasoningEfforts = CLAUDE_EFFORTS),
+        ModelSpec("gemini-4-carbon", ProviderId.GEMINI, "Gemini 4 Carbon", "1M · $4/$20", reasoningEfforts = GEMINI_CARBON_EFFORTS),
+        ModelSpec("gemini-4-neon", ProviderId.GEMINI, "Gemini 4 Neon", "1M · $3/$15", reasoningEfforts = GEMINI_XHIGH_EFFORTS),
+        ModelSpec("gemini-4-hydrogen", ProviderId.GEMINI, "Gemini 4 Hydrogen", "1M · $1.50/$7.50", reasoningEfforts = GEMINI_XHIGH_EFFORTS),
+        ModelSpec("deepseek-flash", ProviderId.DEEPSEEK, "DeepSeek V4.1 Flash", "1M · $0.30/$1.20", reasoningEfforts = DEEPSEEK_EFFORTS),
+        ModelSpec("deepseek-v4-pro", ProviderId.DEEPSEEK, "DeepSeek V4 Pro", "1M · $1.32/$3.96", reasoningEfforts = DEEPSEEK_EFFORTS),
         ModelSpec("local-openai-compatible", ProviderId.LOCAL, "Local server", "Your server", SetupKind.LOCAL_SERVER),
         ModelSpec("demo-stream", ProviderId.DEMO, "Demo stream", "Offline test", SetupKind.NONE),
     )
@@ -83,4 +92,28 @@ object ModelCatalog {
     fun provider(id: ProviderId): ProviderInfo = providers.first { it.id == id }
 
     fun modelsFor(provider: ProviderId): List<ModelSpec> = models.filter { it.provider == provider }
+}
+
+fun reasoningEffortLabel(effort: String?): String = when (effort) {
+    null, "" -> "Default"
+    "none" -> "None"
+    "minimal" -> "Minimal"
+    "low" -> "Low"
+    "medium" -> "Medium"
+    "high" -> "High"
+    "xhigh" -> "Extra high"
+    "max" -> "Max"
+    else -> effort.replaceFirstChar { it.uppercase() }
+}
+
+fun reasoningEffortDescription(effort: String?): String = when (effort) {
+    null, "" -> "Provider default"
+    "none" -> "No extra reasoning"
+    "minimal" -> "Near-off thinking"
+    "low" -> "Fast, lighter reasoning"
+    "medium" -> "Balanced speed and depth"
+    "high" -> "Deep reasoning"
+    "xhigh" -> "Extended reasoning for hard tasks"
+    "max" -> "Maximum reasoning depth"
+    else -> ""
 }

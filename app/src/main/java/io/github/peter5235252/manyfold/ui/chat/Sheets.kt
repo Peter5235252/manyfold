@@ -39,6 +39,8 @@ import io.github.peter5235252.manyfold.data.Conversation
 import io.github.peter5235252.manyfold.data.ModelCatalog
 import io.github.peter5235252.manyfold.data.ModelSpec
 import io.github.peter5235252.manyfold.data.ProviderId
+import io.github.peter5235252.manyfold.data.reasoningEffortDescription
+import io.github.peter5235252.manyfold.data.reasoningEffortLabel
 import io.github.peter5235252.manyfold.ui.ChatUiState
 import io.github.peter5235252.manyfold.ui.components.ProviderBadge
 import io.github.peter5235252.manyfold.ui.isModelReady
@@ -157,6 +159,80 @@ private fun ModelRow(
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp),
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReasoningPickerSheet(
+    state: ChatUiState,
+    onDismiss: () -> Unit,
+    onSelectEffort: (String?) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val model = state.selectedModel
+    val efforts = listOf<String?>(null) + model.reasoningEfforts
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.outlineVariant) },
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Reasoning effort",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+            )
+            Text(
+                text = "${model.displayName} · ${model.provider.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+            )
+            Spacer(Modifier.size(8.dp))
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 500.dp),
+                contentPadding = PaddingValues(bottom = 22.dp),
+            ) {
+                items(efforts, key = { it ?: "default" }, contentType = { "effort" }) { effort ->
+                    val selected = effort == state.reasoningEffort
+                    Surface(
+                        onClick = { onSelectEffort(effort) },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp),
+                        shape = RoundedCornerShape(13.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f) else Color.Transparent,
+                        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)) else null,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = reasoningEffortLabel(effort),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = reasoningEffortDescription(effort),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (selected) {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

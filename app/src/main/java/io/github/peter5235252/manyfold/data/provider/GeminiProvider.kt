@@ -95,9 +95,13 @@ class GeminiProvider(private val client: OkHttpClient) : ChatProvider {
                 contents.put(JSONObject().put("role", role).put("parts", parts))
             }
         }
+        val generationConfig = JSONObject().put("maxOutputTokens", 4096)
+        request.reasoningEffort?.takeIf { it.isNotBlank() }?.let { effort ->
+            generationConfig.put("thinkingConfig", JSONObject().put("thinkingLevel", effort))
+        }
         val body = JSONObject()
             .put("contents", contents)
-            .put("generationConfig", JSONObject().put("maxOutputTokens", 4096))
+            .put("generationConfig", generationConfig)
         request.systemPrompt?.takeIf { it.isNotBlank() }?.let { prompt ->
             body.put(
                 "systemInstruction",

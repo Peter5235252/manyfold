@@ -7,6 +7,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.peter5235252.manyfold.ui.chat.ChatScreen
 import io.github.peter5235252.manyfold.ui.chat.HistorySheet
 import io.github.peter5235252.manyfold.ui.chat.ModelPickerSheet
+import io.github.peter5235252.manyfold.ui.chat.ReasoningPickerSheet
 import io.github.peter5235252.manyfold.ui.desktop.DesktopScreen
 import io.github.peter5235252.manyfold.ui.desktop.QrScannerScreen
 import io.github.peter5235252.manyfold.ui.github.GitHubScreen
@@ -38,6 +39,7 @@ fun ManyfoldApp(viewModel: ChatViewModel) {
             onSend = viewModel::onSend,
             onStop = viewModel::onStop,
             onShowModelPicker = viewModel::onShowModelPicker,
+            onOpenReasoningPicker = { viewModel.onShowReasoningPicker(true) },
             onShowHistory = viewModel::onShowHistory,
             onOpenSettings = viewModel::openSettings,
             onNewChat = viewModel::onNewChat,
@@ -104,6 +106,13 @@ fun ManyfoldApp(viewModel: ChatViewModel) {
             state = state,
             onDismiss = { viewModel.onShowModelPicker(false) },
             onSelectModel = viewModel::onSelectModel,
+        )
+    }
+    if (state.showReasoningPicker) {
+        ReasoningPickerSheet(
+            state = state,
+            onDismiss = { viewModel.onShowReasoningPicker(false) },
+            onSelectEffort = viewModel::onSelectReasoningEffort,
         )
     }
     if (state.showHistory) {

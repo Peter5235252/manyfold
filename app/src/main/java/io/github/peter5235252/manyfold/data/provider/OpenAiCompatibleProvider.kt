@@ -78,6 +78,7 @@ class OpenAiCompatibleProvider(
             deepSeekWebSearch = deepSeekSearch,
             tools = request.tools,
             includeReasoningOnToolCalls = deepSeek,
+            reasoningEffort = request.reasoningEffort.takeIf { deepSeek },
         )
         val builder = Request.Builder()
             .url(endpoint)
@@ -95,6 +96,7 @@ class OpenAiCompatibleProvider(
         deepSeekWebSearch: Boolean = false,
         tools: List<io.github.peter5235252.manyfold.data.ToolSpec> = emptyList(),
         includeReasoningOnToolCalls: Boolean = false,
+        reasoningEffort: String? = null,
     ): JSONObject {
         val array = JSONArray()
         systemPrompt?.takeIf { it.isNotBlank() }?.let { prompt ->
@@ -199,7 +201,11 @@ class OpenAiCompatibleProvider(
         }
         val toolArray = JSONArray()
         tools.forEach { toolArray.put(it.toChatCompletionsFunction()) }
-        if (deepSeekWebSearch) {
+        // DeepSeek's server deep-thinking search hides client function tools
+        // when mixed in thinking mode. With client tools active we use the
+        // client-side web_search tool instead; fall back to the server tool
+        // only when no client tools are sent.
+        if (deepSeekWebSearch && tools.isEmpty()) {
             toolArray.put(
                 JSONObject()
                     .put("type", "deepseek_web_search")
@@ -207,6 +213,7 @@ class OpenAiCompatibleProvider(
             )
         }
         if (toolArray.length() > 0) body.put("tools", toolArray)
+        reasoningEffort?.takeIf { it.isNotBlank() }?.let { body.put("reasoning_effort", it) }
         return body
     }
 

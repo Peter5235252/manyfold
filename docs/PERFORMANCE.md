@@ -88,7 +88,7 @@ v0.2.0 + attachments + GitHub + provider-native tools (final build) on Redmi 9AT
 | Hot launch | ~100 ms |
 | PSS at home with restored chats | 56.8 MB (56,849 KB) |
 | PSS with rendered DeepSeek web-search reply | 48.4 MB (measured on the previous polish build) |
-| Android unit tests | 87 passing |
+| Android unit tests | 95 passing |
 
 Live on-device verification for this build: GitHub token connect/repo browse/repo context attach; DeepSeek provider-native `github_read_file` and `fetch_url` tool calls + results; text, `.docx`, image and PDF attachment understanding; non-condescending style checks. Test chats/attachments/GitHub token were removed and the original chat history restored afterward.
 

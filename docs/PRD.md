@@ -56,6 +56,7 @@ People who use several AI models — or who run de-Googled Android — have no s
 | **Attachments** | Paperclip + share-sheet intake; images (downscale/EXIF strip), PDF (preview + native blocks), text/code, `.docx`/`.xlsx`/`.pptx` local extraction; app-private LRU storage and context caps | Implemented; unit-tested, on-device verification pending |
 | **GitHub integration** | Encrypted token connect; repo list/filter, README, issues, pull requests, comments, PR diffs; attach repo/issue/PR as chat context | Implemented; JSON/unit-tested |
 | **Model tools** | Provider-native function calling across OpenAI, Anthropic, Gemini, DeepSeek-compatible and Demo; read-only GitHub tools + safe `fetch_url` + approval-gated native `desktop_exec`; Settings toggle; persisted tool cards; history sanitization and hard tool-loop budget | Implemented and live-verified with DeepSeek |
+| **Reasoning effort dial** | Per-model picker with Default plus documented provider-native levels: OpenAI `reasoning.effort`, Anthropic `output_config.effort`, Gemini `thinkingConfig.thinkingLevel`, DeepSeek `reasoning_effort`; persisted per model | Implemented; DeepSeek None/High verified live |
 | **GitHub write actions** | Comments, issues, branches, commits, PR creation with review cards | Planned next |
 | OpenAI plan auth | “Continue with ChatGPT” OSS flow | Planned |
 | Attachments | Images/PDFs | Implemented in v0.2 feature pass |
@@ -104,7 +105,7 @@ Details: [DESKTOP_BRIDGE.md](DESKTOP_BRIDGE.md).
 
 ## 9. Success criteria for v0.2
 
-- Builds with the documented toolchain; 87 Android unit tests + 4 desktop tests pass; lint clean.
+- Builds with the documented toolchain; 95 Android unit tests + 4 desktop tests pass; lint clean.
 - Release APK stays ≤ 5 MB and PSS stays ≤ 64 MB on the 2 GB Redmi 9AT.
 - Real LAN pairing + command approval + execution + follow-up turn verified on the target phone against the CachyOS desktop.
 - No leftover pairing secrets or test chats on the phone after verification.

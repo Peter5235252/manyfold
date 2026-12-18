@@ -33,6 +33,8 @@ data class ProviderRequest(
     val webSearchEnabled: Boolean = false,
     /** Client-side tools exposed to the model via provider-native function calling. */
     val tools: List<ToolSpec> = emptyList(),
+    /** Selected provider-native reasoning effort, or null for the provider default. */
+    val reasoningEffort: String? = null,
 )
 
 sealed interface ProviderEvent {
@@ -151,7 +153,7 @@ internal fun httpError(response: Response): ProviderException {
         400 -> if (detail != null) "Request rejected (400): $detail" else "Request rejected (400). Check the model name and settings."
         401, 403 -> "Authentication failed ($code). Check the API key in Settings."
         404 -> if (detail != null) "Endpoint or model not found (404): $detail" else "Endpoint or model not found (404). Check the model name or server URL."
-        429 -> "Rate limit or quota exceeded (429). Wait a moment or check your plan."
+        429 -> if (detail != null) "Rate limit or quota exceeded (429): $detail" else "Rate limit or quota exceeded (429). Wait a moment or check your plan."
         in 500..599 -> "The provider is having trouble ($code). Try again shortly."
         else -> if (detail != null) "Request failed ($code): $detail" else "Request failed (HTTP $code)."
     }

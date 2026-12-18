@@ -139,6 +139,9 @@ class AnthropicProvider(private val client: OkHttpClient) : ChatProvider {
             .put("stream", true)
             .put("messages", messages)
         request.systemPrompt?.takeIf { it.isNotBlank() }?.let { body.put("system", it) }
+        request.reasoningEffort?.takeIf { it.isNotBlank() }?.let { effort ->
+            body.put("output_config", JSONObject().put("effort", effort))
+        }
         val tools = JSONArray()
         request.tools.forEach { tools.put(it.toAnthropicTool()) }
         if (request.webSearchEnabled) {

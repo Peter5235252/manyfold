@@ -38,9 +38,19 @@ class DemoProvider : ChatProvider {
         }
         delay(120)
         val text = "Offline demo. No network request was made.\n\n" +
-            "Pick a real model above and add a key in Settings, or connect a local server.\n\n" +
+            "### Formatting demo\n\n" +
+            "- **Bold**, *italic*, `inline code` and a [link](https://github.com/Peter5235252/manyfold)\n" +
+            "- Tables, lists, quotes and task lists\n" +
+            "- [x] Highlighted code blocks\n\n" +
+            "| Feature | Status | Notes |\n" +
+            "|:--|:--:|:--|\n" +
+            "| Markdown | Ready | Headings & lists |\n" +
+            "| Tables | Ready | Scroll sideways |\n" +
+            "| Code | Ready | Syntax highlight |\n\n" +
+            "> **Tip:** Pick a real model above and add a key in Settings, or connect a local server.\n\n" +
             "```kotlin\n" +
             "fun main() {\n" +
+            "    val models = listOf(\"OpenAI\", \"Claude\", \"Gemini\", \"DeepSeek\")\n" +
             "    println(\"Many models. One private chat.\")\n" +
             "}\n" +
             "```"

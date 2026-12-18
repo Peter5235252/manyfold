@@ -14,15 +14,15 @@
 
 Android Studio / emulator were not used; all numbers are from the physical device over ADB.
 
-## Budgets and current measurements (v0.2.0, R8 release)
+## Budgets and current measurements (v0.2.0 + Markdown, R8 release)
 
 | Metric | Budget | Measured |
 |---|---|---|
-| Release APK download size | ≤ 5 MB | **2.46 MB** unsigned; **2.50 MB** locally signed test APK |
-| Cold start (`am start -W` TotalTime) | ≤ 2.0 s | **1.53–1.63 s** steady; first launch after install/clear **1.66–1.77 s** |
+| Release APK download size | ≤ 5 MB | **2.50 MB** unsigned (2,496,137 bytes); **2.53 MB** locally signed test APK |
+| Cold start (`am start -W` TotalTime) | ≤ 2.0 s | **1.50–1.55 s** steady (1,497–1,550 ms); first launches after reinstall/clear up to **1.66–1.77 s** |
 | Hot launch | ≤ 200 ms | **~0.10 s** (100–103 ms) |
 | Total PSS after launch | ≤ 64 MB | **35–46 MB** (34.5 MB immediately after clean start, 46.3 MB after cold restart) |
-| Total PSS after one demo chat | ≤ 64 MB | **50.0 MB** |
+| Total PSS after one demo chat | ≤ 64 MB | **50.0 MB**; **48.4 MB** with a rendered DeepSeek Markdown reply |
 | RSS after launch / after demo chat | informational | **118–131 MB / 142.5 MB** (includes shared pages + graphics reservations) |
 | Java Heap attribution | < 50% of 192 MB growth limit | ~3.7–5.1 MB in `dumpsys meminfo` |
 | Long-chat scrolling† | ≤ 10% janky | **4.2%** (3 of 71 frames), 11 ms median, 90th 14 ms, 95th 17 ms, 99th 25 ms |
@@ -42,11 +42,12 @@ Android Studio / emulator were not used; all numbers are from the physical devic
 3. **R8 full minification + resource shrinking.** Release build only includes referenced Material icons, vector-only branding, no custom fonts, and English-only resources for now.
 4. **Streaming state isolation.** `StreamingTextState` (`@Stable` with two `mutableStateOf` strings) is read only by `StreamingBody`. High-frequency deltas never touch `ChatUiState`, copy the conversation list, recompose the top bar/composer, or diff `LazyColumn` items.
 5. **Throttled deltas.** The ViewModel flushes snapshot state at most every 50 ms; incoming deltas still append immediately to `StringBuilder`s.
-6. **Cheap streaming render, rich settle.** Streaming shows one plain `Text` (no Markdown parsing, no `SelectionContainer`, no code-block subcomposition). The settled message is converted once to reasoning block + fenced code blocks + selection + command cards.
+6. **Cheap streaming render, rich settle.** Streaming shows one plain `Text` (no Markdown parsing, no `SelectionContainer`, no code-block or table subcomposition). The settled message is converted once to parsed Markdown blocks (headings, lists, tables, callouts, highlighted code) + command cards.
 7. **Reverse `LazyColumn`.** Newest message is index 0 at the bottom; growing text stays anchored without per-token `scrollToItem`. Scroll-to-bottom runs only on conversation change or message-count change while near the end.
 8. **Lazy I/O.** Conversations load on IO; Keystore readiness uses non-decrypting `contains()`; OkHttp and provider instances initialize on first send; provider secrets and desktop pairing decrypt on IO.
 9. **No dynamic color, blur, gradients or wallpaper extraction.** Fixed light/dark palettes.
 10. **Terse UI.** The minimal UI removes dozens of text nodes from the picker/settings; the model picker now composes 2-line rows, and the home screen has three short suggestion rows instead of four verbose ones.
+11. **Markdown only at settle.** Block parsing, inline `AnnotatedString` building, table sizing and code tokenization run once when a stream finishes, not on each 50 ms delta. Parsed blocks live in `remember(message.content)`; table cell strings and highlighted code are remembered. Streaming still renders one plain `Text`. The Markdown engine is pure Kotlin with no new dependencies (APK grew ~35 KB).
 
 ## Measurement commands
 
@@ -73,19 +74,18 @@ Cold starts used 1 s sleeps between force-stop and start, screen awake, dark mod
 
 ## Measurements
 
-v0.2.0 (minimal UI + desktop bridge) on Redmi 9AT:
+v0.2.0 + Markdown (minimal UI, desktop bridge, Markdown renderer) on Redmi 9AT:
 
 | Test | Result |
 |---|---:|
-| APK unsigned (`app-release-unsigned.apk`) | 2,463,369 bytes |
-| APK test-signed | 2,500,236 bytes |
-| Cold start after install | 1,774 ms |
-| Cold start after `pm clear` | 1,664–1,676 ms |
-| Cold start steady-state (3 runs) | 1,525 / 1,553 / 1,629 ms |
-| Hot launch | 103 ms |
-| PSS after cold restart | 46.3 MB |
-| PSS after a demo chat | 50.0 MB |
-| Demo chat Java Heap attribution | 5.1 MB |
+| APK unsigned (`app-release-unsigned.apk`) | 2,496,137 bytes (2.50 MB) |
+| APK test-signed | 2,533,004 bytes |
+| Cold start after install | 1,497 ms |
+| Cold start steady-state (3 runs) | 1,533 / 1,546 / 1,550 ms |
+| Hot launch | ~100 ms |
+| PSS with rendered DeepSeek Markdown chat | 48.4 MB |
+| Earlier v0.2 pass: cold restart / after demo chat | 46.3 MB / 50.0 MB |
+| Java Heap attribution after chat | ~4.8 MB |
 
 v0.1 performance pass (same 2 GB device; list/streaming design unchanged):
 

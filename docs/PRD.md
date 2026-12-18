@@ -48,6 +48,7 @@ People who use several AI models — or who run de-Googled Android — have no s
 | **Desktop agent** | Zero-Python-dependency HTTPS agent on PC, terminal/SVG QR, LAN + Tailscale URLs, hashed device tokens | Implemented and tested on CachyOS desktop |
 | **Desktop commands** | Off by default; model requests via `desktop-exec` block; Run/Cancel card; tool result sent back; follow-up turn | Implemented and tested end-to-end over LAN |
 | **Demo tool test** | Offline Demo stream emits a safe `uname -sm` command when Shell commands is on | Implemented |
+| **Markdown rendering** | Headings, emphasis, inline code, links/autolinks, lists, tasks, quotes, GitHub callouts, dividers, GFM tables with alignment + horizontal scroll, highlighted fenced code | Implemented and verified on-device |
 | OpenAI plan auth | “Continue with ChatGPT” OSS flow | Planned |
 | Attachments | Images/PDFs | Planned |
 | On-device engine | llama.cpp / Gemma 4 E2B/E4B | Planned in an optional arm64 flavor |
@@ -55,8 +56,8 @@ People who use several AI models — or who run de-Googled Android — have no s
 ## 5. Non-functional requirements
 
 - **Memory:** release PSS ≤ 64 MB on the 2 GB Redmi 9AT after a demo conversation. Measured 35–50 MB.
-- **APK size:** release APK ≤ 5 MB. Measured ~2.5 MB after adding CameraX/ZXing.
-- **Startup:** cold start ≤ 2 s on Redmi 9AT; hot launch < 200 ms. Measured 1.5–1.8 s cold, ~0.1 s hot.
+- **APK size:** release APK ≤ 5 MB. Measured 2.50 MB after adding CameraX/ZXing and the Markdown engine (no new dependencies).
+- **Startup:** cold start ≤ 2 s on Redmi 9AT; hot launch < 200 ms. Measured 1.50–1.55 s cold (steady), ~0.1 s hot.
 - **Scrolling:** ≤ 10% janky frames on long lists. Measured 4.2% long-chat, 3.2% settings during the v0.1 performance pass.
 - **Streaming:** UI deltas throttled to ~20 fps; only the streaming leaf recomposes.
 - **Privacy:** zero network calls unless the user sends a non-demo message; demo + desktop test only contacts the paired PC. No analytics or ads.
@@ -95,7 +96,7 @@ Details: [DESKTOP_BRIDGE.md](DESKTOP_BRIDGE.md).
 
 ## 9. Success criteria for v0.2
 
-- Builds with the documented toolchain; 35 Android unit tests + 4 desktop tests pass; lint clean.
+- Builds with the documented toolchain; 52 Android unit tests + 4 desktop tests pass; lint clean.
 - Release APK stays ≤ 5 MB and PSS stays ≤ 64 MB on the 2 GB Redmi 9AT.
 - Real LAN pairing + command approval + execution + follow-up turn verified on the target phone against the CachyOS desktop.
 - No leftover pairing secrets or test chats on the phone after verification.

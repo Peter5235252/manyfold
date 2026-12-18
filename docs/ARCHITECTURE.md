@@ -36,6 +36,16 @@ desktop/manyfold_desktop.py (PC, Python stdlib + openssl + qrencode)
 5. **Finish:** `finishAssistantMessage` commits content/reasoning once, persists, and if the desktop tool is enabled and the reply is error-free, extracts `desktop-exec` blocks into `PendingCommand` entries attached to that assistant message. The settled message hides those blocks behind the approval card.
 6. **Settle:** the rich renderer shows collapsible reasoning, fenced code blocks with Copy, `SelectionContainer`, tool-result cards and command cards.
 
+### Markdown rendering
+
+Settled assistant replies are parsed by `MarkdownParser.kt` (pure Kotlin, no library):
+
+- Blocks: ATX/setext headings, paragraphs, fenced code (``` / ~~~), GFM pipe tables with `:---`/`:---:`/`---:` alignment, ordered/unordered/task lists with nested indentation, blockquotes, GitHub callouts (`> [!NOTE]` etc.), thematic breaks.
+- Tables split rows on unescaped pipes outside inline-code spans (`\|` and `` `a|b` `` stay in one cell). `computeColumnWidths` caps columns at 72–220 dp from visible text length, stretches narrow tables to the viewport and lets wide tables scroll horizontally.
+- Inline parser (`buildInlineMarkdown`) returns `AnnotatedString`: bold, italic, bold-italic, strikethrough, inline code, `[label](url)`, `<autolink>` and bare http(s) URLs. Only http/https/mailto links become `LinkAnnotation.Url`; labels are never re-linkified. Underscores inside identifiers (snake_case) are left alone, escapes and unmatched markers stay literal, and recursion depth is bounded.
+- `MarkdownRenderer.kt` maps blocks to Compose: heading hierarchy with dividers under H1/H2, primary-tinted ordered markers, custom Canvas task checkboxes, quote bars, tinted callouts, zebra-striped table rows with aligned cells, and fenced code blocks with Copy plus a lightweight tokenizer (keywords, strings, comments, numbers) for Kotlin/Java/Python/JS/TS/Bash/Go/Rust/SQL/JSON/C-like languages.
+- **Streaming stays plain:** `StreamingBody` still renders one `Text` while tokens arrive. Parsing/rendering happens once at settle and results are remembered, keeping the 2 GB device performance path unchanged.
+
 ### Reverse message layout
 
 `MessageList` uses `LazyColumn(reverseLayout = true)` with `messages.asReversed()`. Index 0 is the newest item above the composer. Growing streaming text stays anchored without per-token scroll calls. `ChatScreen` scrolls to index 0 only when the conversation changes or a message is added while the user is near the bottom.

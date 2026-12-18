@@ -6,7 +6,7 @@ Manyfold is an open-source, low-memory Android chat client for OpenAI, Anthropic
 
 Licensed under **GPL-3.0-only**.
 
-> **Status:** `v0.2.0` (December 18, 2026). 35 Android unit tests and 4 desktop-agent tests pass; Android Lint reports no issues. The app has been exercised on a 2 GB Redmi 9AT running Yaoyoro Project 14.1 (Android 14), including real QR-link pairing and shell-command execution against the paired CachyOS desktop. Real cloud-provider calls still need your own API keys; request/response handling is covered by protocol tests.
+> **Status:** `v0.2.0` (December 18, 2026). 52 Android unit tests and 4 desktop-agent tests pass; Android Lint reports no issues. The app has been exercised on a 2 GB Redmi 9AT running Yaoyoro Project 14.1 (Android 14), including real QR-link pairing, shell-command execution against the paired CachyOS desktop, and live DeepSeek Markdown replies. Real cloud-provider calls still need your own API keys; request/response handling is covered by protocol tests.
 
 <p>
   <img src="docs/screenshots/home-dark.png" width="23%" alt="Manyfold home screen" />
@@ -18,12 +18,14 @@ Licensed under **GPL-3.0-only**.
 <p>
   <img src="docs/screenshots/desktop-approval.png" width="23%" alt="Desktop command awaiting approval" />
   <img src="docs/screenshots/desktop-result.png" width="23%" alt="Desktop command result and follow-up" />
+  <img src="docs/screenshots/markdown-dark.png" width="23%" alt="Markdown headings, lists, table, quote and highlighted code" />
   <img src="docs/screenshots/history-dark.png" width="23%" alt="Chat history" />
 </p>
 
 ## What works in v0.2
 
 - **Minimal chat UI** — model chip, messages, composer. No catalog dates, release blurbs, pricing essays, disclaimers or footers in the chat surface or picker. Model details live in docs.
+- **Markdown replies (new)** — headings (ATX and setext), paragraphs, bold/italic/bold-italic/strikethrough, inline code, clickable links and autolinks, bullets, nested ordered lists, task lists, blockquotes, GitHub-style callouts (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`), horizontal rules, fenced code blocks with Copy and lightweight syntax highlighting, and GFM pipe tables with alignment and horizontal scrolling. Streaming stays on the fast plain-text path; the settled reply renders fully formatted Markdown in one pass.
 - **Streaming chat** with a compact model picker, setup banner, new chat, and saved chat history on the device.
 - **Provider adapters:** OpenAI Responses, Anthropic Messages, Google Gemini, DeepSeek Chat Completions, and a generic OpenAI-compatible local server connector (Ollama, llama.cpp server, LM Studio, vLLM).
 - **Model catalog for December 2026:** GPT-6.3 Astra, GPT-6.2 Sol; Claude Fable 5.2, Opus/Sonnet/Haiku 5.5; Gemini 4 Carbon/Neon/Hydrogen; DeepSeek V4.1 Flash 1214 and V4 Pro. Retired Gemini 4 Argon is not selectable and aliases to Carbon.
@@ -57,15 +59,15 @@ Device: Redmi 9AT (`M2006C3LVG`, MediaTek MT6762G, 8× Cortex-A53, **1.84 GB RAM
 
 | Metric | Result |
 |---|---:|
-| Release APK | **~2.5 MB** (2.46 MB unsigned; 2.50 MB test-signed) |
-| Cold start (`am start -W`) | **1.53–1.77 s** (steady ~1.6 s) |
+| Release APK | **~2.5 MB** (2.50 MB unsigned; 2.53 MB test-signed) |
+| Cold start (`am start -W`) | **1.50–1.55 s** (steady) |
 | Hot launch | **~0.1 s** |
-| Total PSS | **35–50 MB** idle → after demo chat |
+| Total PSS | **35–50 MB** idle → after chat (48.4 MB with rendered DeepSeek Markdown) |
 | Chat streaming mid-stream frames | **18 ms** median, 23.5% janky on this Helio G25-class CPU |
 | Long-chat scrolling* | **11 ms** median, 90th 14 ms, **4.2%** janky (71 frames) |
 | Settings scrolling* | **12 ms** median, **3.2%** janky (124 frames) |
 
-\* Scroll measurements were taken on the target device during the v0.1 performance pass; the list/streaming architecture is unchanged in v0.2. Cold start, PSS and APK size were re-measured for v0.2. Method and caveats: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+\* Scroll and streaming frame measurements were taken during the v0.1 performance pass; the list/streaming architecture is unchanged. Cold start, PSS and APK size were re-measured after the Markdown and desktop features. Markdown is parsed once when a reply settles; streaming still renders plain text. Method and caveats: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Build
 
@@ -126,7 +128,7 @@ app/src/main/java/io/github/peter5235252/manyfold/
     ├── ChatViewModel.kt       # state, generation, desktop approval loop
     ├── StreamingTextState.kt  # leaf-scoped streaming state
     ├── ManyfoldApp.kt
-    ├── chat/                  # ChatScreen, Messages, bottom sheets
+    ├── chat/                  # ChatScreen, Messages, MarkdownParser, MarkdownRenderer, sheets
     ├── desktop/               # DesktopScreen, QrScannerScreen (CameraX + ZXing)
     ├── settings/              # SettingsScreen
     └── theme/Theme.kt

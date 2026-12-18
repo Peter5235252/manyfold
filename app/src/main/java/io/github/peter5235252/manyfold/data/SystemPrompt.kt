@@ -49,8 +49,10 @@ object SystemPrompt {
         desktopName: String? = null,
     ): String = buildString {
         append(dateTimePrefix(now))
-        append(" This timestamp is hour-precise. Use it as the current date and hour when interpreting relative dates and judging whether information is recent; ")
-        append("never describe dates on or before today as future events.")
+        append(" This hour-precise value comes from the device's system clock and is authoritative. ")
+        append("Use it as the current date and hour when interpreting relative dates and judging whether information is recent; ")
+        append("never describe dates on or before today as future events. ")
+        append("Do not question, doubt, or add caveats about this date or clock accuracy unless the user asks about clock reliability.")
         if (webSearchEnabled) {
             append("\n\nWeb search is enabled. Use it for recent events, releases, prices, schedules, and anything time-sensitive. Cite the sources you use.")
         }

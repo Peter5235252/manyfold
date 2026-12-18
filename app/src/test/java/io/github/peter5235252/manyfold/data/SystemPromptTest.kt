@@ -57,6 +57,9 @@ class SystemPromptTest {
         assertTrue(plain.startsWith(SystemPrompt.dateTimePrefix(winterMorning)))
         assertTrue(plain.contains("never describe dates on or before today as future events"))
         assertTrue(plain.contains("hour-precise"))
+        assertTrue(plain.contains("authoritative"))
+        assertTrue(plain.contains("Do not question, doubt, or add caveats about this date or clock accuracy"))
+        assertFalse(plain.contains("injected"))
         assertFalse(plain.contains("Web search is enabled"))
         assertFalse(plain.contains("desktop-exec"))
 

@@ -45,6 +45,16 @@ class WebSearchProtocolTest {
     }
 
     @Test
+    fun `openai gpt-6_1 terra and gpt-6 luna send their model IDs and web search tool`() {
+        val provider = OpenAiProvider(client)
+        for (id in listOf("gpt-6.1-terra", "gpt-6-luna")) {
+            val body = provider.buildRequestBody(request(id, web = true))
+            assertEquals(id, body.getString("model"))
+            assertEquals("web_search", body.getJSONArray("tools").getJSONObject(0).getString("type"))
+        }
+    }
+
+    @Test
     fun `openai parses web search progress sources and annotations`() {
         val provider = OpenAiProvider(client)
         val started = searchEvents(

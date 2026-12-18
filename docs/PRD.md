@@ -100,7 +100,7 @@ Details: [DESKTOP_BRIDGE.md](DESKTOP_BRIDGE.md).
 
 ## 9. Success criteria for v0.2
 
-- Builds with the documented toolchain; 66 Android unit tests + 4 desktop tests pass; lint clean.
+- Builds with the documented toolchain; 67 Android unit tests + 4 desktop tests pass; lint clean.
 - Release APK stays ≤ 5 MB and PSS stays ≤ 64 MB on the 2 GB Redmi 9AT.
 - Real LAN pairing + command approval + execution + follow-up turn verified on the target phone against the CachyOS desktop.
 - No leftover pairing secrets or test chats on the phone after verification.

@@ -20,7 +20,7 @@ class CatalogTest {
     @Test
     fun `current December 2026 flagship models are in the catalog`() {
         val expected = setOf(
-            "gpt-6.3-astra", "gpt-6.2-sol",
+            "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna",
             "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
             "gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen",
             "deepseek-flash",

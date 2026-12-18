@@ -6,7 +6,7 @@ Manyfold is an open-source, low-memory Android chat client for OpenAI, Anthropic
 
 Licensed under **GPL-3.0-only**.
 
-> **Status:** `v0.2.0` (December 18, 2026). 66 Android unit tests and 4 desktop-agent tests pass; Android Lint reports no issues. The app has been exercised on a 2 GB Redmi 9AT running Yaoyoro Project 14.1 (Android 14), including real QR-link pairing, shell-command execution against the paired CachyOS desktop, live DeepSeek Markdown replies, and a live DeepSeek web-search answer with 13 sources from today's date. Real cloud-provider calls still need your own API keys; request/response handling is covered by protocol tests.
+> **Status:** `v0.2.0` (December 18, 2026). 67 Android unit tests and 4 desktop-agent tests pass; Android Lint reports no issues. The app has been exercised on a 2 GB Redmi 9AT running Yaoyoro Project 14.1 (Android 14), including real QR-link pairing, shell-command execution against the paired CachyOS desktop, live DeepSeek Markdown replies, and a live DeepSeek web-search answer with 13 sources from today's date. Real cloud-provider calls still need your own API keys; request/response handling is covered by protocol tests.
 
 <p>
   <img src="docs/screenshots/home-dark.png" width="23%" alt="Manyfold home screen" />
@@ -31,7 +31,7 @@ Licensed under **GPL-3.0-only**.
 - **Markdown replies** — headings (ATX and setext), paragraphs, bold/italic/bold-italic/strikethrough, inline code, clickable links and autolinks, bullets, nested ordered lists, task lists, blockquotes, GitHub-style callouts (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`), horizontal rules, fenced code blocks with Copy and lightweight syntax highlighting, and GFM pipe tables with alignment and horizontal scrolling. Streaming stays on the fast plain-text path; the settled reply renders fully formatted Markdown in one pass.
 - **Streaming chat** with a compact model picker, setup banner, new chat, and saved chat history on the device.
 - **Provider adapters:** OpenAI Responses, Anthropic Messages, Google Gemini, DeepSeek Chat Completions, and a generic OpenAI-compatible local server connector (Ollama, llama.cpp server, LM Studio, vLLM).
-- **Model catalog for December 2026:** GPT-6.3 Astra, GPT-6.2 Sol; Claude Fable 5.2, Opus/Sonnet/Haiku 5.5; Gemini 4 Carbon/Neon/Hydrogen; DeepSeek V4.1 Flash 1214 and V4 Pro. Retired Gemini 4 Argon is not selectable and aliases to Carbon.
+- **Model catalog for December 2026:** GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna; Claude Fable 5.2, Opus/Sonnet/Haiku 5.5; Gemini 4 Carbon/Neon/Hydrogen; DeepSeek V4.1 Flash 1214 and V4 Pro. Retired Gemini 4 Argon is not selectable and aliases to Carbon.
 - **Desktop bridge (new):** pair the phone with a PC agent via QR code, then let a model request shell commands that run only after you tap **Run**. Output returns to the model for a follow-up turn. Works across all providers via a simple `desktop-exec` block protocol; the offline Demo stream exercises the full loop without API keys.
 - **Security basics:** API keys, server tokens and the desktop pairing are encrypted with AES-256-GCM using Android Keystore; backup/transfer excluded; cloud endpoints are fixed HTTPS; desktop pairing uses pinned HTTPS with a single-use QR token and hashed device tokens.
 - **No GMS/Firebase/analytics/ads.** Only `INTERNET` and optional `CAMERA` permissions.

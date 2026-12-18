@@ -55,6 +55,8 @@ object ModelCatalog {
     val models: List<ModelSpec> = listOf(
         ModelSpec("gpt-6.3-astra", ProviderId.OPENAI, "GPT-6.3 Astra", "1.05M · $8/$40"),
         ModelSpec("gpt-6.2-sol", ProviderId.OPENAI, "GPT-6.2 Sol", "1.05M · $2/$10"),
+        ModelSpec("gpt-6.1-terra", ProviderId.OPENAI, "GPT-6.1 Terra", "1.05M · $1/$5"),
+        ModelSpec("gpt-6-luna", ProviderId.OPENAI, "GPT-6 Luna", "1.05M · $0.10/$0.50"),
         ModelSpec("claude-fable-5-2", ProviderId.ANTHROPIC, "Claude Fable 5.2", "1M · $8/$40"),
         ModelSpec("claude-opus-5-5", ProviderId.ANTHROPIC, "Claude Opus 5.5", "1M · $4/$20"),
         ModelSpec("claude-sonnet-5-5", ProviderId.ANTHROPIC, "Claude Sonnet 5.5", "1M · $2/$10"),

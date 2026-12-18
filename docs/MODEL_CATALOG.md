@@ -8,10 +8,12 @@ This is the reference behind the bundled catalog in `ModelCatalog.kt`. The app p
 |---|---|---|---|---|
 | GPT-6.3 Astra | `gpt-6.3-astra` | 1,050,000 / 128,000 | Released Dec 11, 2026. Flagship for coding, visual design, research. Text, image, audio input; text output. Reasoning effort `low`–`max`; persistent mode up to 24 h in Responses API beta. | $8 / $40; cached input $0.40; >272K input: $16 input, $60 output |
 | GPT-6.2 Sol | `gpt-6.2-sol` | 1,050,000 / 128,000 | Released Nov 17, 2026. Everyday value model. Text + image input. No audio/video. | $2 / $10; cached input $0.10 |
+| GPT-6.1 Terra | `gpt-6.1-terra` | 1,050,000 / 128,000 | Released Oct 26, 2026. Fast, efficient model for visual reasoning, precise computer use and clear writing. Text + image input; text output. Reasoning effort `none`–`max`; tool calling via Responses API; web search supported. Knowledge cutoff Jun 1, 2026. | $1 / $5; cached input $0.05; >272K input: $2 input, $7.50 output |
+| GPT-6 Luna | `gpt-6-luna` | 1,050,000 / 128,000 | Most efficient model for focused, high-volume tasks (with GPT-6 Sol launch, Sep 2026). Text + image input; text output. Reasoning effort `none`–`max`; tool calling via Responses API; web search supported. Knowledge cutoff May 18, 2026. Chat Completions function calling only with `reasoning_effort: none`. | $0.10 / $0.50; cached input $0.01; >272K input: $0.20 input, $0.75 output |
 | GPT-6.2 Astra | `gpt-6.2-astra` | 1,050,000 / 128,000 | Superseded by 6.3 Astra at the same price; not in the default picker. | $8 / $40 |
-| GPT-6.3 Sol | — | — | **Not released as of 2026-12-18.** GPT-6.2 Sol remains the value tier. | — |
+| GPT-6.3 Sol | — | — | **Not released as of 2026-12-18.** GPT-6.2 Sol remains the mid/high value tier above Terra. | — |
 
-Sources: [GPT-6.3 Astra announcement](https://openai.com/index/introducing-gpt-6-3-astra), [GPT-6.3 Astra model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra), [GPT-6.2 Sol model page](https://developers.openai.com/api/docs/models/gpt-6.2-sol), [GPT-6.2 launch](https://openai.com/index/introducing-gpt-6-2-astra-sol/).
+Sources: [GPT-6.3 Astra announcement](https://openai.com/index/introducing-gpt-6-3-astra), [GPT-6.3 Astra model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra), [GPT-6.2 Sol model page](https://developers.openai.com/api/docs/models/gpt-6.2-sol), [GPT-6.2 launch](https://openai.com/index/introducing-gpt-6-2-astra-sol/), [GPT-6.1 Terra model page](https://developers.openai.com/api/docs/models/gpt-6.1-terra), [GPT-6 Luna model page](https://developers.openai.com/api/docs/models/gpt-6-luna), [GPT-6 Sol and Luna launch](https://openai.com/index/introducing-gpt-6-sol-and-luna/).
 
 ## Google Gemini
 

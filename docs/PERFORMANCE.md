@@ -86,7 +86,7 @@ v0.2.0 + web search + visual polish (final build) on Redmi 9AT:
 | Hot launch | ~100 ms |
 | PSS at home after cold restart | 50.9 MB |
 | PSS with rendered DeepSeek web-search reply | 48.4 MB (measured on the previous polish build) |
-| Android unit tests | 66 passing |
+| Android unit tests | 67 passing |
 
 Earlier Markdown-only pass: APK 2.50 MB unsigned / 2.53 MB signed; cold start 1,533–1,550 ms; PSS 48.4 MB with rendered Markdown chat.
 

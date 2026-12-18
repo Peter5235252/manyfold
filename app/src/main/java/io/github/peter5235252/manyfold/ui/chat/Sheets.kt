@@ -1,6 +1,5 @@
 package io.github.peter5235252.manyfold.ui.chat
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.peter5235252.manyfold.data.Conversation
@@ -59,15 +57,11 @@ fun ModelPickerSheet(
         dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.outlineVariant) },
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp)) {
-                Text("Choose a model", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.size(2.dp))
-                Text(
-                    text = "Catalog snapshot ${ModelCatalog.AS_OF} · USD per 1M tokens",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = "Model",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+            )
             Spacer(Modifier.size(6.dp))
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
@@ -87,19 +81,9 @@ fun ModelPickerSheet(
                         ModelRow(
                             model = model,
                             selected = model.id == state.selectedModelId,
-                            ready = state.isModelReady(model),
                             onClick = { onSelectModel(model.id) },
                         )
                     }
-                }
-                item(key = "footer", contentType = "footer") {
-                    Text(
-                        text = "Gemini 4 Argon was retired on Dec 15, 2026 and now routes to Carbon. " +
-                            "Prices and availability change — verify with your provider.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                    )
                 }
             }
         }
@@ -115,22 +99,20 @@ private fun ProviderHeader(providerId: ProviderId, state: ChatUiState) {
         else -> providerId in state.configuredProviders
     }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(8.dp).background(providerColor(providerId), CircleShape))
         Spacer(Modifier.width(8.dp))
         Text(info.name, style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.weight(1f))
-        Text(
-            text = when {
-                providerId == ProviderId.DEMO -> "Offline"
-                ready -> "Ready"
-                else -> "Setup needed"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (!ready) {
+            Text(
+                text = "Set up",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+        }
     }
 }
 
@@ -138,70 +120,42 @@ private fun ProviderHeader(providerId: ProviderId, state: ChatUiState) {
 private fun ModelRow(
     model: ModelSpec,
     selected: Boolean,
-    ready: Boolean,
     onClick: () -> Unit,
 ) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
-        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp),
+        shape = RoundedCornerShape(12.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f) else Color.Transparent,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = model.displayName,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (selected) {
-                        Spacer(Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = "Selected",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
                 Text(
-                    text = model.role,
+                    text = model.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = model.meta,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${model.context} ctx · ${model.price} · ${model.tags.joinToString(" · ")}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 3.dp),
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = if (ready) "Ready" else "Set up",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                modifier = Modifier
-                    .background(
-                        color = if (ready) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                        } else {
-                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                    )
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+            if (selected) {
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = "Selected",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }
@@ -225,21 +179,18 @@ fun HistorySheet(
         dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.outlineVariant) },
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp)) {
-                Text("Chats", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    text = if (conversations.isEmpty()) "Your saved conversations will appear here." else "${conversations.size} saved on this device",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = "Chats",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+            )
             Spacer(Modifier.size(8.dp))
             if (conversations.isEmpty()) {
                 Text(
                     text = "No chats yet.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
                 )
             } else {
                 LazyColumn(
@@ -267,33 +218,25 @@ private fun HistoryRow(
     onOpen: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val relative = remember(conversation.updatedAt) {
-        DateUtils.getRelativeTimeSpanString(
-            conversation.updatedAt,
-            System.currentTimeMillis(),
-            DateUtils.MINUTE_IN_MILLIS,
-            DateUtils.FORMAT_ABBREV_RELATIVE,
-        ).toString()
-    }
     Surface(
         onClick = onOpen,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
-        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp),
+        shape = RoundedCornerShape(12.dp),
         color = if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else Color.Transparent,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, top = 6.dp, bottom = 6.dp, end = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
+            Column(modifier = Modifier.weight(1f).padding(vertical = 6.dp)) {
                 Text(
                     text = conversation.title,
                     style = MaterialTheme.typography.titleSmall,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${conversation.messages.size} messages · $relative",
+                    text = "${conversation.messages.size} messages",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

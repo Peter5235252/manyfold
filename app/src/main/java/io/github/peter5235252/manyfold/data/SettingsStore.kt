@@ -4,8 +4,8 @@ import android.content.Context
 import androidx.core.content.edit
 
 /**
- * Non-secret preferences live here; API keys and server tokens go through
- * [SecureKeyStore] and never touch this SharedPreferences file.
+ * Non-secret preferences live here; API keys, server tokens and the desktop
+ * pairing record go through [SecureKeyStore] and never touch this file.
  */
 class SettingsStore(context: Context) {
 
@@ -48,6 +48,44 @@ class SettingsStore(context: Context) {
         return secrets.remove(secretName(provider))
     }
 
+    // ---- Paired desktop bridge -------------------------------------------
+
+    /** Non-secret display info, available without decrypting at startup. */
+    val desktopName: String?
+        get() = prefs.getString(KEY_DESKTOP_NAME, null)?.takeIf { it.isNotBlank() }
+
+    val desktopUrl: String?
+        get() = prefs.getString(KEY_DESKTOP_URL, null)?.takeIf { it.isNotBlank() }
+
+    var desktopToolsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_DESKTOP_TOOLS, false)
+        set(value) {
+            prefs.edit { putBoolean(KEY_DESKTOP_TOOLS, value) }
+        }
+
+    fun saveDesktopPairing(pairing: DesktopPairing): Boolean {
+        val saved = secrets.put(SECRET_DESKTOP_PAIRING, DesktopPairingCodec.encodeStored(pairing))
+        if (saved) {
+            prefs.edit {
+                putString(KEY_DESKTOP_NAME, pairing.name)
+                putString(KEY_DESKTOP_URL, pairing.urls.firstOrNull().orEmpty())
+            }
+        }
+        return saved
+    }
+
+    fun desktopPairing(): DesktopPairing? =
+        secrets.get(SECRET_DESKTOP_PAIRING)?.let(DesktopPairingCodec::parseStored)
+
+    fun clearDesktopPairing(): Boolean {
+        prefs.edit {
+            remove(KEY_DESKTOP_NAME)
+            remove(KEY_DESKTOP_URL)
+            putBoolean(KEY_DESKTOP_TOOLS, false)
+        }
+        return secrets.remove(SECRET_DESKTOP_PAIRING)
+    }
+
     fun configuredProviders(): Set<ProviderId> = buildSet {
         add(ProviderId.DEMO)
         for (provider in listOf(ProviderId.OPENAI, ProviderId.ANTHROPIC, ProviderId.GEMINI, ProviderId.DEEPSEEK)) {
@@ -70,5 +108,9 @@ class SettingsStore(context: Context) {
         private const val KEY_LOCAL_BASE_URL = "local_base_url"
         private const val KEY_LOCAL_MODEL = "local_model"
         private const val SECRET_LOCAL_TOKEN = "token_local"
+        private const val SECRET_DESKTOP_PAIRING = "desktop_pairing"
+        private const val KEY_DESKTOP_NAME = "desktop_name"
+        private const val KEY_DESKTOP_URL = "desktop_url"
+        private const val KEY_DESKTOP_TOOLS = "desktop_tools_enabled"
     }
 }

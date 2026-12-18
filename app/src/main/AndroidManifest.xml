@@ -2,8 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Manyfold talks only to user-configured AI providers and local servers. -->
+    <!-- Manyfold talks only to user-configured AI providers, local servers and a paired desktop. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Optional: in-app QR scanning for desktop pairing. The app works without a camera. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -18,16 +21,24 @@
         tools:targetApi="s">
         <!--
             Cleartext is enabled only so users can reach an HTTP model server on
-            their own LAN (Ollama, llama.cpp). LocalEndpoint.kt rejects cleartext
-            URLs for public hosts; cloud providers are hard-coded to HTTPS.
+            their own LAN (Ollama, llama.cpp). LocalEndpoint rejects cleartext
+            URLs for public hosts; cloud providers use hard-coded HTTPS and the
+            desktop bridge uses pinned HTTPS.
         -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="manyfold" android:host="pair" />
             </intent-filter>
         </activity>
     </application>

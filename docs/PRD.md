@@ -1,104 +1,108 @@
-# Manyfold — Product Requirements (v0.1)
+# Manyfold — Product Requirements (v0.2)
 
-Status: approved direction, initial implementation in progress  
+Status: implemented initial desktop bridge and minimalist UI  
 Date: 2026-12-18  
-Working name: Manyfold (trademark check pending)
+Working name: Manyfold (trademark check pending)  
+License: GPL-3.0-only
 
 ## 1. Problem
 
 People who use several AI models — or who run de-Googled Android — have no single polished chat client that:
 
 - works without Google Play Services, Firebase, or an account;
-- supports official OpenAI, Anthropic, Google Gemini, and DeepSeek APIs with provider-native behaviour;
-- connects to local open-weight models on a LAN or on-device;
-- keeps API keys and conversations under the user’s control;
-- remains usable on low-end phones with 2 GB RAM and a 192 MB heap limit.
-
-First-party apps are siloed and proprietary. Many third-party clients are cloud-key-only, heavy Electron/Flutter/Compose bundles, or depend on Play Services.
+- supports official OpenAI, Anthropic, Gemini and DeepSeek APIs with provider-native behaviour;
+- connects to local open-weight models and a user’s own PC;
+- keeps API keys, pairing secrets and conversations under the user’s control;
+- stays usable on phones with 2 GB RAM and a 192 MB heap limit;
+- avoids the bloated, text-heavy interfaces typical of AI apps.
 
 ## 2. Target users
 
-1. **Custom-ROM users** on GrapheneOS, CalyxOS, LineageOS, /e/OS, Yaoyoro Project and similar ROMs who avoid GMS and want F-Droid/reproducible builds.
-2. **Privacy-conscious power users** who hold their own provider API keys and want local history, no telemetry, and no vendor lock-in.
-3. **Low-end phone owners** (1.8–4 GB RAM) where mainstream AI apps are sluggish, large, or unavailable.
-4. **Local-model hobbyists** who run Ollama/llama.cpp/vLLM on a PC or home server and want a clean mobile front end.
+1. **Custom-ROM users** (GrapheneOS, CalyxOS, LineageOS, /e/OS, Yaoyoro Project) who avoid GMS.
+2. **Privacy-conscious power users** who bring their own API keys and want local history and no telemetry.
+3. **Low-end phone owners** (1.8–4 GB RAM) where mainstream AI apps are sluggish or unavailable.
+4. **Desktop + local-model users** who want their phone to ask their own PC to run commands and return results.
 
 ## 3. Principles
 
-- Local-first, zero-account, no telemetry, no ads.
-- Provider-native: preserve reasoning, thinking signatures, citations, tool calls, caching and multimodal input where supported.
-- Catalog-driven: model IDs, prices, capabilities, aliases and deprecations come from a signed remote catalog with a bundled fallback.
-- Custom-ROM native: no GMS/Firebase/FCM/Play Integrity, minimal permissions, F-Droid and reproducible builds first-class.
-- Conservative security: secrets in Android Keystore, explicit tool approvals, no silent cleartext to public hosts.
-- One excellent chat experience before breadth.
+- **Minimal interface:** terse labels, no dates or marketing copy in the app, no text walls. Model details live in documentation.
+- **Local-first, zero-account, no telemetry, no ads.**
+- **Provider-native** where it matters; preserve reasoning, citations and tool calls.
+- **Catalog-driven:** models, aliases, prices and deprecations come from a dated snapshot moving to a signed remote catalog.
+- **Custom-ROM native:** no GMS/Firebase/FCM/Play Integrity, minimal permissions, F-Droid and reproducible builds first-class.
+- **Conservative remote execution:** paired via QR, pinned HTTPS, per-command approval, off by default.
+- **One excellent chat experience before breadth.**
 
-## 4. v0.1 functional scope
+## 4. v0.2 functional scope
 
 | Area | Requirement | Status |
 |---|---|---|
-| Chat | Streaming text, stop generation, new chat, retry by resending | Implemented (no explicit retry button yet) |
-| Models | Bundled December 2026 catalog across OpenAI, Anthropic, Google, DeepSeek, local and demo | Implemented |
-| Providers | OpenAI Responses, Anthropic Messages, Gemini, DeepSeek, generic OpenAI-compatible local, offline demo | Implemented; protocol-tested, live-key verification pending |
-| Reasoning | Collapsible reasoning block; reasoning deltas rendered separately from answer | Implemented |
-| Code | Fenced code blocks with Copy; lightweight streaming text then formatted settle | Implemented |
-| Setup | Model readiness, setup banner, per-provider key management, local URL/token/model config | Implemented |
-| Persistence | Conversations stored locally; last 40 kept; selected model and local settings persisted | Implemented (JSON, app-private) |
-| History | Bottom sheet with saved chats, open/delete | Implemented |
-| Secrets | Android Keystore AES-256-GCM; no plaintext fallback; excluded from backups | Implemented |
-| Theme | Light/dark following system; fixed brand palette; no dynamic color | Implemented |
-| Demo | Offline simulated stream, clearly labelled as non-AI | Implemented |
-| OpenAI plan auth | “Continue with ChatGPT” OSS flow | Planned v0.1.5 |
-| Attachments | Images/PDFs | Not in v0.1 |
-| Local on-device engine | llama.cpp / Gemma 4 E2B/E4B | Planned v0.2 |
+| Chat | Streaming text, stop, new chat, history, model picker, setup banner | Implemented |
+| Models | Terse picker with OpenAI, Anthropic, Gemini, DeepSeek, local, demo | Implemented |
+| Providers | OpenAI Responses, Anthropic Messages, Gemini, DeepSeek, OpenAI-compatible local, offline demo | Implemented; protocol-tested, live-key verification pending |
+| Reasoning & code | Collapsible thinking, fenced code with Copy, lightweight streaming render then rich settle | Implemented |
+| Secrets | Keystore AES-256-GCM for API keys, tokens, desktop pairing; no plaintext fallback; backups excluded | Implemented |
+| History | Saved chats, open/delete; last 40 kept | Implemented (app-private JSON) |
+| Theme | Light/dark system theme, fixed palette, no dynamic color | Implemented |
+| **Desktop pairing** | In-app QR scanner (CameraX + ZXing, no Play Services), deep link, paste link fallback | Implemented and tested on Redmi 9AT |
+| **Desktop agent** | Zero-Python-dependency HTTPS agent on PC, terminal/SVG QR, LAN + Tailscale URLs, hashed device tokens | Implemented and tested on CachyOS desktop |
+| **Desktop commands** | Off by default; model requests via `desktop-exec` block; Run/Cancel card; tool result sent back; follow-up turn | Implemented and tested end-to-end over LAN |
+| **Demo tool test** | Offline Demo stream emits a safe `uname -sm` command when Shell commands is on | Implemented |
+| OpenAI plan auth | “Continue with ChatGPT” OSS flow | Planned |
+| Attachments | Images/PDFs | Planned |
+| On-device engine | llama.cpp / Gemma 4 E2B/E4B | Planned in an optional arm64 flavor |
 
 ## 5. Non-functional requirements
 
-- **Memory:** release PSS ≤ 64 MB on the 2 GB Redmi 9AT after a demo conversation; no native heap growth. Measured 45–52 MB.
-- **APK size:** release APK ≤ 5 MB. Measured 1.47 MB.
-- **Startup:** cold start ≤ 2 s on Redmi 9AT; hot launch < 200 ms. Measured 1.37–1.56 s cold, ~100 ms hot.
-- **Scrolling:** ≤ 10% janky frames on a long chat. Measured 4.2%.
+- **Memory:** release PSS ≤ 64 MB on the 2 GB Redmi 9AT after a demo conversation. Measured 35–50 MB.
+- **APK size:** release APK ≤ 5 MB. Measured ~2.5 MB after adding CameraX/ZXing.
+- **Startup:** cold start ≤ 2 s on Redmi 9AT; hot launch < 200 ms. Measured 1.5–1.8 s cold, ~0.1 s hot.
+- **Scrolling:** ≤ 10% janky frames on long lists. Measured 4.2% long-chat, 3.2% settings during the v0.1 performance pass.
 - **Streaming:** UI deltas throttled to ~20 fps; only the streaming leaf recomposes.
-- **Privacy:** zero network calls unless the user sends a message to a non-demo model; no analytics; no ads.
-- **Compatibility:** minSdk 26, target/latest compile SDK at build time; arm64 and armeabi-v7a supported for the base app (no native libs yet).
-- **Permissions:** only `INTERNET` in v0.1.
+- **Privacy:** zero network calls unless the user sends a non-demo message; demo + desktop test only contacts the paired PC. No analytics or ads.
+- **Permissions:** `INTERNET`; optional `CAMERA` for QR scanning only.
+- **Compatibility:** minSdk 26, compile/target latest stable (37.1/37 at build time).
 
-## 6. Provider authentication decisions
+## 6. Desktop bridge requirements
 
-| Provider | v0.1 | Next |
+- QR encodes desktop name, one or more HTTPS URLs (LAN, then Tailscale), a single-use pairing token and the certificate SHA-256 fingerprint.
+- Pairing token is 256-bit, single-use and expires (default 10 minutes).
+- Phone pins the exact leaf certificate from the QR; hostname verification is unnecessary because identity is the pinned key. Pairing keeps working if the LAN/Tailscale IP changes.
+- Device tokens are 256-bit; desktop stores only SHA-256 hashes in a mode-600 file.
+- **Shell commands are off by default.** When enabled, the model may request one command per reply in a `desktop-exec` code block. A card shows Cancel/Run; nothing executes without Run.
+- Command execution runs as the invoking user (not root) in the configured workdir, via `/bin/bash -lc`, with request/command/timeout/output caps and process-group kill on timeout.
+- Desktop logs only device ID, exit code, duration and timeout flag; no command text or output.
+- Agent must not be exposed to the public internet; firewall rules are limited to LAN/Tailscale.
+
+Details: [DESKTOP_BRIDGE.md](DESKTOP_BRIDGE.md).
+
+## 7. Provider authentication decisions
+
+| Provider | Current | Next |
 |---|---|---|
-| OpenAI | API key via Responses API | Add Sign in with ChatGPT OAuth for open-source apps (preview): dynamic client registration, PKCE, loopback callback, `store:false`, `stream:true`, feature-flagged adapter |
-| Anthropic | Claude Platform API key | Keep API keys only; do not implement Claude.ai subscription OAuth |
-| Google | AI Studio Gemini API key | Free-tier indicator and cost estimator; optional Live API later |
+| OpenAI | API key via Responses API | Add Sign in with ChatGPT OAuth for open-source apps (preview) behind a flag; keep API-key mode |
+| Anthropic | Claude Platform API key | API keys only; do not implement Claude.ai subscription OAuth |
+| Google | AI Studio Gemini API key | Free-tier indicator/cost estimator; optional Live API later |
 | DeepSeek | API key, `deepseek-flash` default | Off-peak cost awareness |
-| Local | Base URL + optional bearer token | mDNS discovery, model listing from `/v1/models` |
+| Local | Base URL + optional bearer token | mDNS discovery and `/v1/models` listing |
 
-Details: [AUTH_AND_PROVIDERS.md](AUTH_AND_PROVIDERS.md).
+## 8. Deliberately not in v0.2
 
-## 7. Deliberately not in v0.1
+- Auto-running desktop commands, background agents, or commands without an approval card.
+- File transfer, screenshots or full remote-desktop streaming (future).
+- On-device inference, realtime voice, image/video generation, cloud accounts/sync, plugin store, automatic model routing.
+- Encrypted chat database and encrypted export/import (planned).
 
-- On-device inference (large native footprint; needs its own performance pass).
-- Realtime voice or video calls.
-- Autonomous computer-use, phone automation, or background agents.
-- Image/video generation.
-- Cloud accounts, sync service, or plugin store.
-- Automatic model routing or “compare all models” fan-out.
-- Conversation encryption at rest beyond app sandbox/OS file encryption (planned).
+## 9. Success criteria for v0.2
 
-## 8. Success criteria for v0.1
+- Builds with the documented toolchain; 35 Android unit tests + 4 desktop tests pass; lint clean.
+- Release APK stays ≤ 5 MB and PSS stays ≤ 64 MB on the 2 GB Redmi 9AT.
+- Real LAN pairing + command approval + execution + follow-up turn verified on the target phone against the CachyOS desktop.
+- No leftover pairing secrets or test chats on the phone after verification.
+- GPL-3.0-only license applied consistently.
 
-- Builds reproducibly with the documented stable toolchain; unit tests and Android Lint pass.
-- Installs and runs on the Redmi 9AT (Android 14, 2 GB) without crashes in the flows: first launch, demo stream, stop mid-stream, model switch, setup banner, save/remove key, history, relaunch, light/dark switch.
-- All listed providers produce a streaming response with a real API key (to be verified before tagging a public release).
-- No GMS/Play Services dependency; no analytics or ads; network security policy enforced in code.
+## 10. Roadmap
 
-## 9. Roadmap
-
-See README. Milestones: v0.1.5 OpenAI plan auth + live integration tests; v0.2 on-device engine, encrypted DB, LAN discovery, compare mode; v0.3 MCP/search/export/rich media; v1.0 baseline profiles, security review, signed reproducible releases.
-
-## 10. Open questions
-
-- Final product/repo name and brand (working title “Manyfold”).
-- Minimum device tier for on-device models: likely arm64, Android 10+, 6 GB RAM, with Gemma 4 E2B/E4B as first-class and 12B as experimental.
-- Whether to ship a separate arm64-only local-engine flavor to keep the base APK tiny.
-- F-Droid inclusion timing: after v0.1.5 live-key verification and stable metadata.
-- Backup/export format: encrypted JSON archive vs encrypted SQLite file.
+- **Next:** native provider tool-calling APIs, desktop file transfer/screenshots, OpenAI SIWC OAuth, encrypted chat DB, baseline profiles/Macrobenchmark CI.
+- **v0.3:** on-device llama.cpp engine (Gemma 4 E2B/E4B, Qwen3.5 2B/4B) in an optional arm64 flavor, LAN mDNS discovery, MCP client with approvals, search, rich media, optional realtime voice.
+- **v1.0:** security review, signed reproducible releases, F-Droid metadata.

@@ -73,7 +73,9 @@ class ConversationStore(context: Context) {
                             .put("reasoning", message.reasoning)
                             .put("modelId", message.modelId)
                             .put("createdAt", message.createdAt)
-                            .put("isError", message.isError),
+                            .put("isError", message.isError)
+                            .put("toolName", message.toolName ?: JSONObject.NULL)
+                            .put("exitCode", message.exitCode ?: JSONObject.NULL),
                     )
                 }
             },
@@ -85,7 +87,12 @@ class ConversationStore(context: Context) {
         val messages = buildList {
             for (i in 0 until messagesArray.length()) {
                 val m = messagesArray.optJSONObject(i) ?: continue
-                val role = runCatching { Role.valueOf(m.optString("role")) }.getOrNull() ?: continue
+                val legacyRole = m.optString("role")
+                val role = when (legacyRole) {
+                    "TOOL" -> Role.TOOL
+                    "ASSISTANT" -> Role.ASSISTANT
+                    else -> Role.USER // USER and any unknown legacy value
+                }
                 val content = m.optString("content")
                 val reasoning = m.optString("reasoning")
                 if (role == Role.ASSISTANT && content.isEmpty() && reasoning.isEmpty()) continue
@@ -98,6 +105,8 @@ class ConversationStore(context: Context) {
                         modelId = m.optString("modelId"),
                         createdAt = m.optLong("createdAt", 0L),
                         isError = m.optBoolean("isError", false),
+                        toolName = if (m.isNull("toolName")) null else m.optString("toolName").takeIf { it.isNotBlank() },
+                        exitCode = if (m.isNull("exitCode")) null else m.optInt("exitCode"),
                     ),
                 )
             }

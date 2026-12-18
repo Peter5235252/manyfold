@@ -23,6 +23,8 @@ data class ProviderRequest(
     val apiKey: String?,
     val localBaseUrl: String? = null,
     val localModel: String? = null,
+    /** Optional system instructions, e.g. the desktop shell tool protocol. */
+    val systemPrompt: String? = null,
 )
 
 sealed interface ProviderEvent {

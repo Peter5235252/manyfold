@@ -1,6 +1,6 @@
 # Model catalog snapshot — 2026-12-18
 
-This is the bundled catalog in `ModelCatalog.kt`. Prices are USD per 1M tokens (input / output unless noted) from official provider pages on 2026-12-18. Availability and pricing change often; a signed remote catalog is planned so the app does not need a release to update.
+This is the reference behind the bundled catalog in `ModelCatalog.kt`. The app picker intentionally shows only a model name and one short meta line; dates, release notes, prices context and sources live here. Prices are USD per 1M tokens (input / output unless noted) from official provider pages on 2026-12-18. Availability and pricing change often; a signed remote catalog is planned so the app does not need a release to update.
 
 ## OpenAI
 

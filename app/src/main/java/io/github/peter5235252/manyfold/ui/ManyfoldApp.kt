@@ -7,6 +7,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.peter5235252.manyfold.ui.chat.ChatScreen
 import io.github.peter5235252.manyfold.ui.chat.HistorySheet
 import io.github.peter5235252.manyfold.ui.chat.ModelPickerSheet
+import io.github.peter5235252.manyfold.ui.desktop.DesktopScreen
+import io.github.peter5235252.manyfold.ui.desktop.QrScannerScreen
 import io.github.peter5235252.manyfold.ui.settings.SettingsScreen
 
 @Composable
@@ -15,6 +17,9 @@ fun ManyfoldApp(viewModel: ChatViewModel) {
 
     BackHandler(enabled = state.screen == Screen.SETTINGS) {
         viewModel.closeSettings()
+    }
+    BackHandler(enabled = state.screen == Screen.DESKTOP) {
+        viewModel.closeDesktop()
     }
 
     when (state.screen) {
@@ -29,15 +34,40 @@ fun ManyfoldApp(viewModel: ChatViewModel) {
             onOpenSettings = viewModel::openSettings,
             onNewChat = viewModel::onNewChat,
             onDismissBanner = viewModel::dismissBanner,
+            onApproveCommand = viewModel::approveCommand,
+            onCancelCommand = viewModel::cancelCommand,
         )
 
         Screen.SETTINGS -> SettingsScreen(
             state = state,
             onBack = viewModel::closeSettings,
+            onOpenDesktop = viewModel::openDesktop,
             onSaveKey = viewModel::saveKey,
             onClearKey = viewModel::clearKey,
             onSaveLocal = viewModel::saveLocalSettings,
             onClearLocal = viewModel::clearLocalServer,
+        )
+
+        Screen.DESKTOP -> DesktopScreen(
+            state = state,
+            onBack = viewModel::closeDesktop,
+            onScanQr = { viewModel.onShowQrScanner(true) },
+            onPairLink = viewModel::pairDesktopFromQr,
+            onToggleTools = viewModel::setDesktopToolsEnabled,
+            onTestConnection = viewModel::testDesktopConnection,
+            onForget = viewModel::forgetDesktop,
+            onClearMessages = viewModel::clearDesktopMessages,
+        )
+    }
+
+    if (state.showQrScanner) {
+        BackHandler { viewModel.onShowQrScanner(false) }
+        QrScannerScreen(
+            onClose = { viewModel.onShowQrScanner(false) },
+            onScanned = { raw ->
+                viewModel.onShowQrScanner(false)
+                viewModel.pairDesktopFromQr(raw)
+            },
         )
     }
 

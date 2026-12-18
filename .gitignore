@@ -30,3 +30,8 @@ keystore.properties
 Thumbs.db
 *.swp
 .vscode/
+
+# Python desktop agent
+__pycache__/
+*.pyc
+desktop/.venv/

@@ -27,12 +27,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,20 +56,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.peter5235252.manyfold.data.ModelCatalog
 import io.github.peter5235252.manyfold.data.ModelSpec
 import io.github.peter5235252.manyfold.ui.ChatUiState
 import io.github.peter5235252.manyfold.ui.StreamingTextState
 import io.github.peter5235252.manyfold.ui.components.BrandMark
 import io.github.peter5235252.manyfold.ui.components.providerColor
-import io.github.peter5235252.manyfold.ui.isModelReady
 import io.github.peter5235252.manyfold.ui.setupHint
 
 private val SUGGESTIONS = listOf(
-    "Explain a tricky concept simply",
-    "Draft a difficult email",
-    "Review this piece of code",
-    "Plan a weekend project",
+    "Explain a concept",
+    "Draft an email",
+    "Review code",
 )
 
 @Composable
@@ -84,6 +81,8 @@ fun ChatScreen(
     onOpenSettings: () -> Unit,
     onNewChat: () -> Unit,
     onDismissBanner: () -> Unit,
+    onApproveCommand: (String) -> Unit,
+    onCancelCommand: (String) -> Unit,
 ) {
     val conversation = state.activeConversation
     val messages = conversation?.messages.orEmpty()
@@ -91,7 +90,7 @@ fun ChatScreen(
 
     val setupText = state.setupHint()
     val bannerText = setupText ?: state.banner
-    val bannerHasSettingsAction = setupText != null || state.banner?.contains("in Settings") == true
+    val bannerHasSettingsAction = setupText != null || state.banner?.contains("Settings") == true
     val bannerCanDismiss = setupText == null
 
     // The message list is rendered in reverse (index 0 = newest, anchored at
@@ -119,7 +118,6 @@ fun ChatScreen(
     ) {
         ChatTopBar(
             model = state.selectedModel,
-            modelReady = state.isModelReady(state.selectedModel),
             onShowModelPicker = onShowModelPicker,
             onNewChat = onNewChat,
             onShowHistory = onShowHistory,
@@ -144,6 +142,9 @@ fun ChatScreen(
                     messages = messages,
                     isStreaming = state.isStreaming,
                     streamingText = streamingText,
+                    pendingCommands = state.pendingCommands,
+                    onApproveCommand = onApproveCommand,
+                    onCancelCommand = onCancelCommand,
                     listState = listState,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -163,21 +164,15 @@ fun ChatScreen(
 @Composable
 private fun ChatTopBar(
     model: ModelSpec,
-    modelReady: Boolean,
     onShowModelPicker: (Boolean) -> Unit,
     onNewChat: () -> Unit,
     onShowHistory: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    // Only model + readiness are passed in, so streaming updates do not
-    // recompose the top bar.
-    val info = ModelCatalog.provider(model.provider)
-    val subtitle = if (modelReady) "${info.shortName} · ${model.price}" else "Setup needed"
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(52.dp)
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -188,26 +183,18 @@ private fun ChatTopBar(
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
         ) {
             Row(
-                modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(8.dp).background(providerColor(model.provider), CircleShape))
                 Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = model.displayName,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = model.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 Icon(
                     imageVector = Icons.Filled.KeyboardArrowDown,
                     contentDescription = "Change model",
@@ -220,7 +207,7 @@ private fun ChatTopBar(
             Icon(Icons.Filled.Add, contentDescription = "New chat", modifier = Modifier.size(22.dp))
         }
         IconButton(onClick = { onShowHistory(true) }, modifier = Modifier.size(42.dp)) {
-            Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Chat history", modifier = Modifier.size(21.dp))
+            Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Chats", modifier = Modifier.size(21.dp))
         }
         IconButton(onClick = onOpenSettings, modifier = Modifier.size(42.dp)) {
             Icon(Icons.Filled.Settings, contentDescription = "Settings", modifier = Modifier.size(21.dp))
@@ -243,20 +230,20 @@ private fun Banner(
         shape = RoundedCornerShape(14.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
             )
             if (showSettingsAction) {
                 TextButton(
                     onClick = onOpenSettings,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 ) {
-                    Text("Set up", style = MaterialTheme.typography.labelMedium)
+                    Text("Settings", style = MaterialTheme.typography.labelMedium)
                 }
             }
             if (canDismiss) {
@@ -278,21 +265,21 @@ private fun EmptyState(onSuggestion: (String) -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        BrandMark(modifier = Modifier.size(64.dp))
+        BrandMark(modifier = Modifier.size(56.dp))
         Spacer(Modifier.height(18.dp))
         Text(
             text = "Many models.\nOne private chat.",
             style = MaterialTheme.typography.headlineMedium,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
-            text = "Use GPT-6.3 Astra, Claude, Gemini, DeepSeek or a local server — with keys encrypted on this device.",
+            text = "Keys stay on your device.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(24.dp))
         for (suggestion in SUGGESTIONS) {
             Surface(
                 onClick = { onSuggestion(suggestion) },
@@ -302,7 +289,7 @@ private fun EmptyState(onSuggestion: (String) -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -319,13 +306,6 @@ private fun EmptyState(onSuggestion: (String) -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = "No account · No telemetry · Built for 2 GB phones",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-            textAlign = TextAlign.Center,
-        )
     }
 }
 
@@ -369,7 +349,7 @@ private fun Composer(
                     Box {
                         if (value.isEmpty()) {
                             Text(
-                                text = "Message Manyfold…",
+                                text = "Message…",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                                 fontSize = 16.sp,
                                 lineHeight = 22.sp,
@@ -403,7 +383,7 @@ private fun Composer(
             ) {
                 Icon(
                     imageVector = if (isStreaming) Icons.Filled.Close else Icons.AutoMirrored.Filled.Send,
-                    contentDescription = if (isStreaming) "Stop generating" else "Send message",
+                    contentDescription = if (isStreaming) "Stop" else "Send",
                     tint = iconColor,
                     modifier = Modifier.size(20.dp),
                 )

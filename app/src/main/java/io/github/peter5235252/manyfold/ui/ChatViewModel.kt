@@ -1,6 +1,7 @@
 package io.github.peter5235252.manyfold.ui
 
 import android.app.Application
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
@@ -8,17 +9,22 @@ import androidx.lifecycle.viewModelScope
 import io.github.peter5235252.manyfold.data.ChatMessage
 import io.github.peter5235252.manyfold.data.Conversation
 import io.github.peter5235252.manyfold.data.ConversationStore
+import io.github.peter5235252.manyfold.data.DesktopClient
+import io.github.peter5235252.manyfold.data.DesktopException
+import io.github.peter5235252.manyfold.data.DesktopExecResult
+import io.github.peter5235252.manyfold.data.DesktopPairingCodec
 import io.github.peter5235252.manyfold.data.ModelCatalog
 import io.github.peter5235252.manyfold.data.ModelSpec
 import io.github.peter5235252.manyfold.data.ProviderId
 import io.github.peter5235252.manyfold.data.Role
 import io.github.peter5235252.manyfold.data.SettingsStore
-import io.github.peter5235252.manyfold.data.SetupKind
 import io.github.peter5235252.manyfold.data.provider.LocalEndpoint
 import io.github.peter5235252.manyfold.data.provider.ProviderEvent
 import io.github.peter5235252.manyfold.data.provider.ProviderException
 import io.github.peter5235252.manyfold.data.provider.ProviderRegistry
 import io.github.peter5235252.manyfold.data.provider.ProviderRequest
+import io.github.peter5235252.manyfold.ui.chat.ContentBlock
+import io.github.peter5235252.manyfold.ui.chat.parseContentBlocks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,7 +37,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-enum class Screen { CHAT, SETTINGS }
+enum class Screen { CHAT, SETTINGS, DESKTOP }
+
+enum class CommandState { PENDING, RUNNING, DONE, FAILED, CANCELLED }
+
+@Immutable
+data class PendingCommand(
+    val id: String,
+    val conversationId: String,
+    val messageId: String,
+    val command: String,
+    val state: CommandState = CommandState.PENDING,
+    val exitCode: Int? = null,
+    val error: String? = null,
+)
 
 @Immutable
 data class ChatUiState(
@@ -47,27 +66,29 @@ data class ChatUiState(
     val localModel: String = SettingsStore.DEFAULT_LOCAL_MODEL,
     val showModelPicker: Boolean = false,
     val showHistory: Boolean = false,
+    val showQrScanner: Boolean = false,
     val settingsError: String? = null,
     val settingsNotice: String? = null,
+    // Paired desktop bridge
+    val desktopName: String? = null,
+    val desktopUrl: String? = null,
+    val desktopToolsEnabled: Boolean = false,
+    val desktopBusy: Boolean = false,
+    val desktopError: String? = null,
+    val desktopNotice: String? = null,
+    val pendingCommands: List<PendingCommand> = emptyList(),
 ) {
     val activeConversation: Conversation?
         get() = conversations.firstOrNull { it.id == activeId }
 
     val selectedModel: ModelSpec
         get() = ModelCatalog.byId(selectedModelId)
-
-    val selectedModelReady: Boolean
-        get() = when (selectedModel.setup) {
-            SetupKind.NONE -> true
-            SetupKind.LOCAL_SERVER -> localBaseUrl.isNotBlank()
-            SetupKind.CLOUD_KEY -> selectedModel.provider in configuredProviders
-        }
 }
 
 /**
- * Owns all chat state and the single active generation. It is deliberately a
- * plain AndroidViewModel with manual wiring: no DI framework and no navigation
- * library means a smaller APK and a shorter cold start on 2 GB devices.
+ * Owns chat state, the single active generation, provider settings and the
+ * paired desktop tool loop. No DI framework or database is needed for this
+ * scope, which keeps cold start and memory low on 2 GB phones.
  */
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -80,6 +101,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             configuredProviders = settings.configuredProviders(),
             localBaseUrl = settings.localBaseUrl,
             localModel = settings.localModel,
+            desktopName = settings.desktopName,
+            desktopUrl = settings.desktopUrl,
+            desktopToolsEnabled = settings.desktopName != null && settings.desktopToolsEnabled,
         ),
     )
     val ui: StateFlow<ChatUiState> = _ui.asStateFlow()
@@ -93,7 +117,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var streamJob: Job? = null
 
     init {
-        // File I/O never runs on the main thread, even for this small JSON file.
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching { store.load() }.getOrDefault(emptyList())
@@ -110,7 +133,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ---- Composer and model selection -------------------------------------
+    // ---- Composer, model picker and navigation ---------------------------
 
     fun onComposerChange(text: String) {
         _ui.update { it.copy(composerText = text) }
@@ -119,13 +142,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun onSelectModel(modelId: String) {
         val model = ModelCatalog.byId(modelId)
         settings.selectedModelId = model.id
-        _ui.update {
-            it.copy(
-                selectedModelId = model.id,
-                showModelPicker = false,
-                banner = null,
-            )
-        }
+        _ui.update { it.copy(selectedModelId = model.id, showModelPicker = false, banner = null) }
     }
 
     fun onShowModelPicker(show: Boolean) {
@@ -146,9 +163,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 screen = Screen.SETTINGS,
                 showModelPicker = false,
                 showHistory = false,
+                showQrScanner = false,
                 banner = null,
                 settingsError = null,
                 settingsNotice = null,
+                desktopError = null,
+                desktopNotice = null,
             )
         }
     }
@@ -166,10 +186,35 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openDesktop() {
+        _ui.update {
+            it.copy(
+                screen = Screen.DESKTOP,
+                showQrScanner = false,
+                desktopError = null,
+                desktopNotice = null,
+                desktopBusy = false,
+            )
+        }
+    }
+
+    fun closeDesktop() {
+        _ui.update {
+            it.copy(
+                screen = Screen.SETTINGS,
+                showQrScanner = false,
+                desktopError = null,
+                desktopNotice = null,
+                desktopBusy = false,
+            )
+        }
+    }
+
     // ---- Conversations ----------------------------------------------------
 
     fun onNewChat() {
         cancelActiveStream()
+        cancelPendingCommands()
         _ui.update {
             it.copy(
                 activeId = null,
@@ -188,6 +233,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         cancelActiveStream()
+        cancelPendingCommands()
         _ui.update {
             it.copy(
                 activeId = conversationId,
@@ -206,6 +252,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 conversations = remaining,
                 activeId = if (state.activeId == conversationId) null else state.activeId,
                 isStreaming = if (state.activeId == conversationId) false else state.isStreaming,
+                pendingCommands = state.pendingCommands.filterNot { it.conversationId == conversationId },
             )
         }
         persistAsync()
@@ -220,12 +267,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (prompt.isEmpty()) return
 
         val model = state.selectedModel
-        val setupProblem = setupProblem(model, state)
+        val setupProblem = state.setupHint(model)
         if (setupProblem != null) {
             _ui.update { it.copy(banner = setupProblem) }
             return
         }
 
+        cancelPendingCommands()
         val now = System.currentTimeMillis()
         val assistantId = UUID.randomUUID().toString()
         val userMessage = ChatMessage(
@@ -265,9 +313,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             listOf(updatedConversation) + state.conversations
         }
-        val requestMessages = trimForRequest(
-            (existing?.messages ?: emptyList()) + userMessage,
-        )
+        val requestMessages = trimForRequest((existing?.messages ?: emptyList()) + userMessage)
+        val systemPrompt = desktopSystemPrompt()
 
         _ui.update {
             it.copy(
@@ -279,8 +326,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 selectedModelId = model.id,
             )
         }
-        // Save the user's message immediately; empty assistant placeholders are
-        // filtered by ConversationStore until real output arrives.
         persistAsync()
 
         streamingText.reset()
@@ -291,6 +336,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 assistantId = assistantId,
                 model = model,
                 messages = requestMessages,
+                systemPrompt = systemPrompt,
             )
         }
     }
@@ -313,6 +359,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         assistantId: String,
         model: ModelSpec,
         messages: List<ChatMessage>,
+        systemPrompt: String?,
     ) {
         val thisJob = currentCoroutineContext()[Job]
         val content = StringBuilder()
@@ -329,6 +376,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     apiKey = settings.secret(model.provider),
                     localBaseUrl = settings.localBaseUrl,
                     localModel = settings.localModel,
+                    systemPrompt = systemPrompt,
                 )
                 providerRequest to ProviderRegistry.forProvider(model.provider)
             }
@@ -339,10 +387,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     is ProviderEvent.ReasoningDelta -> reasoning.append(event.text)
                     ProviderEvent.Done -> Unit
                 }
-                // Recomposition is throttled to ~20 fps: fast enough to feel live
-                // on a 60 Hz screen, cheap enough for a 2 GB phone. Writes go to
-                // StreamingTextState so only the streaming message leaf is
-                // invalidated, never the whole conversation list or composer.
+                // Recomposition is throttled to ~20 fps. Writes go to
+                // StreamingTextState so only the streaming leaf is invalidated.
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastUiFlush >= UI_FLUSH_INTERVAL_MS) {
                     lastUiFlush = now
@@ -383,15 +429,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 isError = finalError != null,
                 banner = banner,
                 job = thisJob,
+                allowDesktopCommands = systemPrompt != null,
             )
-            // Release the streaming buffers once the settled message owns the text.
             if (streamJob === thisJob) streamingText.reset()
         }
     }
 
     /**
-     * Commits the final assistant message in one state change and persists it.
-     * Called once per reply, not per token.
+     * Commits the final assistant message once, persists it, and turns any
+     * desktop-exec block into an approval card. Never called per token.
      */
     private fun finishAssistantMessage(
         conversationId: String,
@@ -401,8 +447,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         isError: Boolean,
         banner: String?,
         job: Job?,
+        allowDesktopCommands: Boolean,
     ) {
         val now = System.currentTimeMillis()
+        val desktopReady = allowDesktopCommands && !isError &&
+            _ui.value.desktopToolsEnabled && _ui.value.desktopName != null
+        val newCommands = if (desktopReady) extractDesktopCommands(content) else emptyList()
         var didUpdateConversation = false
         _ui.update { state ->
             val isCurrent = job != null && streamJob === job
@@ -411,48 +461,308 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val updatedMessages = conversation.messages.mapNotNull { message ->
                     if (message.id != assistantId) return@mapNotNull message
                     if (!isError && content.isEmpty() && reasoning.isEmpty()) {
-                        return@mapNotNull null // stopped before any output arrived
+                        return@mapNotNull null
                     }
-                    message.copy(
-                        content = content,
-                        reasoning = reasoning,
-                        isError = isError,
-                    )
+                    message.copy(content = content, reasoning = reasoning, isError = isError)
                 }
                 didUpdateConversation = true
                 conversation.copy(messages = updatedMessages, updatedAt = now)
+            }
+            val added = newCommands.map { command ->
+                PendingCommand(
+                    id = UUID.randomUUID().toString(),
+                    conversationId = conversationId,
+                    messageId = assistantId,
+                    command = command,
+                )
             }
             state.copy(
                 conversations = updatedConversations,
                 isStreaming = if (isCurrent) false else state.isStreaming,
                 banner = banner ?: state.banner,
+                pendingCommands = if (added.isEmpty()) state.pendingCommands else (state.pendingCommands + added).takeLast(30),
             )
         }
         if (didUpdateConversation) persistAsync()
     }
 
-    private fun persistAsync() {
-        val snapshot = _ui.value.conversations
-        viewModelScope.launch(storageDispatcher) {
-            try {
-                store.save(snapshot)
-            } catch (_: Exception) {
-                // Best-effort persistence; the in-memory conversation stays usable.
+    // ---- Desktop command approval and continuation -----------------------
+
+    private fun extractDesktopCommands(content: String): List<String> =
+        parseContentBlocks(content)
+            .filterIsInstance<ContentBlock.Code>()
+            .filter { block ->
+                block.language.trim().substringBefore(' ').equals("desktop-exec", ignoreCase = true)
+            }
+            .map { it.code.trim() }
+            .filter { it.isNotEmpty() && it.length <= MAX_COMMAND_CHARS }
+            .take(2)
+
+    fun approveCommand(commandId: String) {
+        val state = _ui.value
+        val command = state.pendingCommands.firstOrNull {
+            it.id == commandId && it.state == CommandState.PENDING
+        } ?: return
+        if (state.isStreaming || state.desktopBusy || command.conversationId != state.activeId) return
+        if (state.desktopName == null) {
+            updateCommand(commandId) { it.copy(state = CommandState.FAILED, error = "Pair a desktop first.") }
+            return
+        }
+        updateCommand(commandId) { it.copy(state = CommandState.RUNNING, error = null) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val pairing = settings.desktopPairing()
+                if (pairing == null) {
+                    Result.failure(DesktopException("Desktop is not paired."))
+                } else {
+                    runCatching { DesktopClient.exec(pairing, command.command) }
+                }
+            }
+            outcome.onFailure { error ->
+                updateCommand(commandId) {
+                    it.copy(
+                        state = CommandState.FAILED,
+                        error = (error as? DesktopException)?.message ?: "Could not run the command.",
+                    )
+                }
+            }.onSuccess { exec ->
+                updateCommand(commandId) {
+                    it.copy(state = CommandState.DONE, exitCode = exec.exitCode, error = null)
+                }
+                startToolContinuation(command, exec)
             }
         }
     }
 
-    // ---- Settings ---------------------------------------------------------
+    fun cancelCommand(commandId: String) {
+        updateCommand(commandId) {
+            if (it.state == CommandState.PENDING) it.copy(state = CommandState.CANCELLED) else it
+        }
+    }
+
+    private fun updateCommand(commandId: String, transform: (PendingCommand) -> PendingCommand) {
+        _ui.update { state ->
+            if (state.pendingCommands.none { it.id == commandId }) return@update state
+            state.copy(
+                pendingCommands = state.pendingCommands.map {
+                    if (it.id == commandId) transform(it) else it
+                },
+            )
+        }
+    }
+
+    private fun cancelPendingCommands(conversationId: String? = null) {
+        _ui.update { state ->
+            var changed = false
+            val updated = state.pendingCommands.map { command ->
+                if (command.state == CommandState.PENDING &&
+                    (conversationId == null || command.conversationId == conversationId)
+                ) {
+                    changed = true
+                    command.copy(state = CommandState.CANCELLED)
+                } else {
+                    command
+                }
+            }
+            if (changed) state.copy(pendingCommands = updated) else state
+        }
+    }
+
+    private fun startToolContinuation(command: PendingCommand, exec: DesktopExecResult) {
+        val state = _ui.value
+        val conversation = state.conversations.firstOrNull { it.id == command.conversationId } ?: return
+        val model = state.selectedModel
+        val now = System.currentTimeMillis()
+        val toolMessage = ChatMessage(
+            id = UUID.randomUUID().toString(),
+            role = Role.TOOL,
+            content = exec.output,
+            modelId = model.id,
+            createdAt = now,
+            toolName = "desktop-exec",
+            exitCode = exec.exitCode,
+        )
+        val assistantId = UUID.randomUUID().toString()
+        val placeholder = ChatMessage(
+            id = assistantId,
+            role = Role.ASSISTANT,
+            content = "",
+            modelId = model.id,
+            createdAt = now + 1,
+        )
+        val updatedConversation = conversation.copy(
+            modelId = model.id,
+            messages = conversation.messages + toolMessage + placeholder,
+            updatedAt = now,
+        )
+        val updatedConversations = state.conversations.map {
+            if (it.id == conversation.id) updatedConversation else it
+        }
+        val requestMessages = trimForRequest(updatedConversation.messages.dropLast(1))
+        val systemPrompt = desktopSystemPrompt()
+
+        _ui.update {
+            it.copy(
+                conversations = updatedConversations,
+                isStreaming = true,
+                banner = null,
+            )
+        }
+        persistAsync()
+        streamingText.reset()
+        streamJob?.cancel()
+        streamJob = viewModelScope.launch {
+            runGeneration(
+                conversationId = conversation.id,
+                assistantId = assistantId,
+                model = model,
+                messages = requestMessages,
+                systemPrompt = systemPrompt,
+            )
+        }
+    }
+
+    private fun desktopSystemPrompt(): String? {
+        val state = _ui.value
+        return if (state.desktopToolsEnabled && state.desktopName != null) DESKTOP_TOOL_PROMPT else null
+    }
+
+    // ---- Desktop pairing and settings ------------------------------------
+
+    fun onShowQrScanner(show: Boolean) {
+        _ui.update {
+            it.copy(
+                showQrScanner = show,
+                screen = if (show) Screen.DESKTOP else it.screen,
+                desktopError = null,
+                desktopNotice = null,
+            )
+        }
+    }
+
+    /** Called by the QR scanner and by the manyfold://pair deep link. */
+    fun pairDesktopFromQr(raw: String) {
+        if (_ui.value.desktopBusy) return
+        _ui.update {
+            it.copy(
+                screen = Screen.DESKTOP,
+                showQrScanner = false,
+                desktopBusy = true,
+                desktopError = null,
+                desktopNotice = null,
+            )
+        }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val payload = DesktopPairingCodec.parse(raw)
+                    val deviceName = listOf(Build.MANUFACTURER, Build.MODEL)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ")
+                        .ifBlank { "Android" }
+                    val pairing = DesktopClient.pair(payload, deviceName)
+                    if (!settings.saveDesktopPairing(pairing)) {
+                        throw DesktopException("Could not save the pairing securely.")
+                    }
+                    pairing
+                }
+            }
+            outcome.onSuccess { pairing ->
+                _ui.update {
+                    it.copy(
+                        desktopBusy = false,
+                        desktopName = pairing.name,
+                        desktopUrl = pairing.urls.firstOrNull(),
+                        desktopToolsEnabled = settings.desktopToolsEnabled,
+                        desktopError = null,
+                        desktopNotice = "Paired with ${pairing.name}.",
+                    )
+                }
+            }.onFailure { error ->
+                _ui.update {
+                    it.copy(
+                        desktopBusy = false,
+                        desktopError = (error as? DesktopException)?.message
+                            ?: "Pairing failed. Check the QR code and try again.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun setDesktopToolsEnabled(enabled: Boolean) {
+        if (enabled && _ui.value.desktopName == null) {
+            _ui.update { it.copy(desktopError = "Pair a desktop first.") }
+            return
+        }
+        settings.desktopToolsEnabled = enabled
+        if (!enabled) cancelPendingCommands()
+        _ui.update {
+            it.copy(
+                desktopToolsEnabled = enabled,
+                desktopError = null,
+                desktopNotice = null,
+            )
+        }
+    }
+
+    fun testDesktopConnection() {
+        if (_ui.value.desktopBusy) return
+        _ui.update { it.copy(desktopBusy = true, desktopError = null, desktopNotice = null) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val pairing = settings.desktopPairing()
+                if (pairing == null) {
+                    Result.failure(DesktopException("Desktop is not paired."))
+                } else {
+                    runCatching { DesktopClient.health(pairing) }
+                }
+            }
+            _ui.update { state ->
+                outcome.fold(
+                    onSuccess = {
+                        state.copy(desktopBusy = false, desktopNotice = "Connected to ${state.desktopName ?: "desktop"}.")
+                    },
+                    onFailure = { error ->
+                        state.copy(
+                            desktopBusy = false,
+                            desktopError = (error as? DesktopException)?.message ?: "Could not reach the desktop.",
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    fun forgetDesktop() {
+        settings.clearDesktopPairing()
+        cancelPendingCommands()
+        _ui.update {
+            it.copy(
+                desktopName = null,
+                desktopUrl = null,
+                desktopToolsEnabled = false,
+                desktopBusy = false,
+                desktopError = null,
+                desktopNotice = "Desktop forgotten.",
+            )
+        }
+    }
+
+    fun clearDesktopMessages() {
+        _ui.update { it.copy(desktopError = null, desktopNotice = null) }
+    }
+
+    // ---- Provider settings ------------------------------------------------
 
     fun saveKey(provider: ProviderId, value: String): Boolean {
         val trimmed = value.trim()
         if (trimmed.isEmpty()) {
-            _ui.update { it.copy(settingsError = "Enter a key first.") }
+            _ui.update { it.copy(settingsError = "Enter a key.") }
             return false
         }
-        val saved = settings.saveSecret(provider, trimmed)
-        if (!saved) {
-            _ui.update { it.copy(settingsError = "Could not encrypt the key with Android Keystore.") }
+        if (!settings.saveSecret(provider, trimmed)) {
+            _ui.update { it.copy(settingsError = "Could not encrypt the key.") }
             return false
         }
         _ui.update {
@@ -485,7 +795,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         val trimmedModel = modelName.trim().ifBlank { SettingsStore.DEFAULT_LOCAL_MODEL }
         if (!token.isNullOrBlank() && !settings.saveSecret(ProviderId.LOCAL, token)) {
-            _ui.update { it.copy(settingsError = "Could not encrypt the server token with Android Keystore.") }
+            _ui.update { it.copy(settingsError = "Could not encrypt the token.") }
             return false
         }
         settings.localBaseUrl = trimmedUrl
@@ -515,23 +825,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun clearSettingsMessages() {
-        _ui.update { it.copy(settingsError = null, settingsNotice = null) }
-    }
+    // ---- Persistence and helpers -----------------------------------------
 
-    // ---- Helpers ----------------------------------------------------------
-
-    private fun setupProblem(model: ModelSpec, state: ChatUiState): String? = when (model.setup) {
-        SetupKind.NONE -> null
-        SetupKind.LOCAL_SERVER -> if (state.localBaseUrl.isBlank()) {
-            "Set your local server URL in Settings to use ${model.displayName}."
-        } else {
-            null
-        }
-        SetupKind.CLOUD_KEY -> if (model.provider !in state.configuredProviders) {
-            "Add your ${ModelCatalog.provider(model.provider).keyLabel} in Settings to use ${model.displayName}."
-        } else {
-            null
+    private fun persistAsync() {
+        val snapshot = _ui.value.conversations
+        viewModelScope.launch(storageDispatcher) {
+            try {
+                store.save(snapshot)
+            } catch (_: Exception) {
+                // Best-effort persistence; the in-memory conversation stays usable.
+            }
         }
     }
 
@@ -564,5 +867,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         const val UI_FLUSH_INTERVAL_MS = 50L
         const val MAX_CONTEXT_MESSAGES = 24
         const val MAX_CONTEXT_CHARS = 160_000
+        const val MAX_COMMAND_CHARS = 2000
+        const val DESKTOP_TOOL_PROMPT =
+            "Desktop tool: you may request shell commands on the user's paired desktop. " +
+                "To do so, include exactly one fenced code block tagged desktop-exec containing one shell command, for example:\n" +
+                "```desktop-exec\nuname -sm\n```\n" +
+                "The user must approve each command in the app; the output is returned to you in the next message. " +
+                "Never request more than one command per reply. Use this only when the user's request needs the desktop."
     }
 }

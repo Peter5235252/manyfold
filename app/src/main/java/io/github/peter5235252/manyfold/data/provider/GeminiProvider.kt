@@ -1,6 +1,7 @@
 package io.github.peter5235252.manyfold.data.provider
 
 import io.github.peter5235252.manyfold.data.Role
+import io.github.peter5235252.manyfold.data.providerContent
 import kotlinx.coroutines.flow.Flow
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -28,19 +29,27 @@ class GeminiProvider(private val client: OkHttpClient) : ChatProvider {
     internal fun buildRequestBody(request: ProviderRequest): JSONObject {
         val contents = JSONArray()
         request.messages.forEach { message ->
-            if (message.content.isBlank()) return@forEach
+            val content = message.providerContent()
+            if (content.isBlank()) return@forEach
             contents.put(
                 JSONObject()
-                    .put("role", if (message.role == Role.USER) "user" else "model")
+                    .put("role", if (message.role == Role.ASSISTANT) "model" else "user")
                     .put(
                         "parts",
-                        JSONArray().put(JSONObject().put("text", message.content)),
+                        JSONArray().put(JSONObject().put("text", content)),
                     ),
             )
         }
-        return JSONObject()
+        val body = JSONObject()
             .put("contents", contents)
             .put("generationConfig", JSONObject().put("maxOutputTokens", 4096))
+        request.systemPrompt?.takeIf { it.isNotBlank() }?.let { prompt ->
+            body.put(
+                "systemInstruction",
+                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))),
+            )
+        }
+        return body
     }
 
     internal fun parseFrame(frame: SseFrame): List<ProviderEvent> {

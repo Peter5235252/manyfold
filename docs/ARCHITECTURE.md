@@ -2,86 +2,118 @@
 
 ## Overview
 
-Manyfold v0.1 is intentionally a **single Android module** with manual dependency wiring. Avoiding Hilt, Navigation Compose, Room, kotlinx.serialization, and WorkManager keeps the APK at ~1.5 MB and avoids class-loading work on 2 GB devices. Modules can be split when the on-device engine and MCP client arrive.
+Manyfold is a single Android module with manual dependency wiring, plus a zero-dependency Python companion in `desktop/`. Avoiding Hilt, Navigation Compose, Room, kotlinx.serialization and WorkManager keeps the release APK around 2.5 MB and avoids class-loading work on 2 GB devices. CameraX 1.7.0 and ZXing core 3.5.4 are included only for the on-demand QR scanner.
 
 ```text
-MainActivity (edge-to-edge, Compose)
+MainActivity (edge-to-edge Compose, manyfold://pair deep link)
    └── ManyfoldApp
         ├── ChatScreen ── MessageList (reverse LazyColumn)
         │                  ├── StreamingBody (reads StreamingTextState only)
-        │                  └── settled message (reasoning, Markdown-ish blocks, code Copy)
-        ├── HistorySheet / ModelPickerSheet (Material3 ModalBottomSheet)
-        └── SettingsScreen (provider key cards + local server card)
+        │                  ├── settled replies / tool results
+        │                  └── CommandApprovalCard (Run / Cancel)
+        ├── HistorySheet / ModelPickerSheet
+        ├── SettingsScreen ── provider key cards, Local card, Desktop row
+        ├── DesktopScreen ── pairing, Shell commands switch, Test, Forget
+        └── QrScannerScreen (CameraX preview + ZXing core, lazy-loaded)
                  │
                  ▼
-          ChatViewModel (AndroidViewModel, StateFlow<ChatUiState>)
+          ChatViewModel (StateFlow<ChatUiState>)
              ├── SettingsStore ── SecureKeyStore (Android Keystore AES-256-GCM)
              ├── ConversationStore (app-private JSON, atomic replace)
-             └── ProviderRegistry
-                    ├── OpenAiProvider          (POST /v1/responses, store=false)
-                    ├── AnthropicProvider       (POST /v1/messages)
-                    ├── GeminiProvider          (POST /v1beta/models/{id}:streamGenerateContent?alt=sse)
-                    ├── OpenAiCompatibleProvider (DeepSeek + local LAN servers)
-                    └── DemoProvider            (offline deterministic stream)
+             ├── ProviderRegistry (OpenAI, Anthropic, Gemini, DeepSeek-compatible, local, Demo)
+             └── DesktopClient (pinned HTTPS, pair/exec/health)
+
+desktop/manyfold_desktop.py (PC, Python stdlib + openssl + qrencode)
+   └── HTTPS server on :8765 ── /v1/health, /v1/pair, /v1/exec
 ```
 
-## Data flow
+## Chat data flow
 
-1. **Send:** `ChatViewModel.onSend` validates the selected model’s setup, appends a user message and an empty assistant placeholder to the conversation, saves the user message, resets `StreamingTextState`, and starts one `streamJob`.
-2. **Request:** on `Dispatchers.IO` the ViewModel reads the provider secret from Keystore, reads local server settings, builds a `ProviderRequest` (last 24 messages, max 160k characters), and gets a provider from `ProviderRegistry`.
-3. **Stream:** each adapter returns `Flow<ProviderEvent>` (`TextDelta`, `ReasoningDelta`, `Done`). Requests run with OkHttp `execute()` on `Dispatchers.IO`; cancelling the flow cancels the OkHttp call so a blocked read unblocks immediately. SSE parsing is incremental via `SseAccumulator`.
-4. **Render deltas:** on the main thread the collector appends to `StringBuilder`s and, at most every 50 ms, writes strings to `StreamingTextState.content` / `.reasoning`. Those are Compose snapshot states read only by the `StreamingBody` leaf. No conversation list, `ChatUiState`, top bar, or composer is invalidated by a token delta.
-5. **Finish:** in `finally`, one `finishAssistantMessage` call writes final content/reasoning (or a friendly error) into `ChatUiState`, flips `isStreaming` when this job is still current, persists the conversation, and resets the streaming buffers. A cancelled generation keeps partial output; if nothing arrived, the empty placeholder is removed.
-6. **Settle:** `AssistantMessage` switches from the plain streaming `Text` to the settled renderer: collapsible reasoning block, fenced-code parser, `SelectionContainer`, and copy buttons in one pass.
+1. **Send:** `ChatViewModel.onSend` validates setup, appends a user message + empty assistant placeholder, cancels any old pending command cards, resets `StreamingTextState`, and starts one `streamJob`.
+2. **Request:** on `Dispatchers.IO` the ViewModel reads the provider secret from Keystore, builds `ProviderRequest` (last 24 messages, max 160k chars, optional `systemPrompt`), and gets a provider from `ProviderRegistry`. The provider adapters map `Role.ASSISTANT` to assistant/model and everything else (including `Role.TOOL`) to a user-like turn using `ChatMessage.providerContent()`.
+3. **Stream:** adapters return `Flow<ProviderEvent>` (`TextDelta`, `ReasoningDelta`, `Done`). OkHttp calls execute on `Dispatchers.IO`; cancelling the flow cancels the call. SSE parsing uses `SseAccumulator`.
+4. **Render deltas:** at most every 50 ms the collector writes `StreamingTextState.content` / `.reasoning`. These are snapshot states read only by `StreamingBody`; no `ChatUiState`, conversation list, top bar or composer is invalidated per token.
+5. **Finish:** `finishAssistantMessage` commits content/reasoning once, persists, and if the desktop tool is enabled and the reply is error-free, extracts `desktop-exec` blocks into `PendingCommand` entries attached to that assistant message. The settled message hides those blocks behind the approval card.
+6. **Settle:** the rich renderer shows collapsible reasoning, fenced code blocks with Copy, `SelectionContainer`, tool-result cards and command cards.
 
-### Why reverse layout?
+### Reverse message layout
 
-`MessageList` uses `LazyColumn(reverseLayout = true)` with `messages.asReversed()`. Index 0 is the newest message at the bottom. When the streaming item grows, LazyColumn keeps its bottom edge anchored without a per-token scroll call. `ChatScreen` scrolls to index 0 only when the conversation changes or a message is added while the user is near the bottom. This fixed both long-reply clipping and a source of jank.
+`MessageList` uses `LazyColumn(reverseLayout = true)` with `messages.asReversed()`. Index 0 is the newest item above the composer. Growing streaming text stays anchored without per-token scroll calls. `ChatScreen` scrolls to index 0 only when the conversation changes or a message is added while the user is near the bottom.
+
+## Desktop bridge
+
+### Pairing
+
+1. The agent creates `~/.config/manyfold-desktop/` (mode 700), a self-signed certificate/key (OpenSSL, key mode 600), a random 256-bit pairing token, and a 32-byte device token per successful pairing.
+2. Pairing data: `{"v":1,"name":"…","urls":["https://LAN:8765","https://Tailscale:8765"],"pt":"…","fp":"<sha256 leaf cert>"}`. It is base64url-encoded into `manyfold://pair?d=…` for the QR code and deep link.
+3. The QR is shown with `qrencode` (ANSI in the terminal + `pairing.svg`) and consumed after one successful pairing; it expires after 10 minutes.
+4. Android parses the payload in `DesktopPairingCodec`, builds an OkHttp client whose `X509TrustManager` checks the leaf certificate DER SHA-256 equals `fp`, and disables hostname verification because identity is the pinned key. `POST /v1/pair` is tried against each URL in order (LAN, then Tailscale).
+5. On success, the app saves `name`, `urls` (working URL first), `fp`, `device_id` and the raw device token inside `SecureKeyStore`; non-secret name/URL are mirrored in prefs for startup display without decryption.
+6. The desktop stores only `sha256(device_token)` in `devices.json` (mode 600).
+
+### Command approval loop
+
+1. `desktopSystemPrompt()` returns the tool prompt only when a desktop is paired, Shell commands is on, and a request is generated. The prompt tells the model to emit at most one fenced `desktop-exec` block per reply; the user must approve it.
+2. On stream finish (not per token), `finishAssistantMessage` extracts up to two `desktop-exec` blocks (≤ 2000 chars each) and appends `PendingCommand` records to `ChatUiState`.
+3. `CommandApprovalCard` shows command text + **Cancel** / **Run**. No code path calls `approveCommand` automatically.
+4. **Run:** `approveCommand` marks the command RUNNING, decrypts the pairing on IO, calls `DesktopClient.exec` (`POST /v1/exec`, Bearer device token, pinned TLS). On success the command becomes DONE with exit code; on transport/auth error it becomes FAILED with a short message.
+5. **Tool result:** `startToolContinuation` appends a `Role.TOOL` message (`content` = clipped output, `exitCode`, `toolName="desktop-exec"`) and a new assistant placeholder to the conversation, then launches the provider again with the same system prompt. The provider maps the tool message to a user-side turn (`providerContent()`).
+6. The follow-up reply may itself request another command, repeating the loop. **Cancel** marks the command CANCELLED and does not send anything to the model.
+7. Pending cards are in-memory only; after a restart the assistant message still contains the `desktop-exec` block, rendered as a normal code block for manual use.
+
+### Desktop agent endpoints
+
+| Endpoint | Auth | Purpose |
+|---|---|---|
+| `GET /v1/health` | none | Service name/version; used by **Test** |
+| `POST /v1/pair` | single-use pairing token | Returns device ID + raw device token once; stores only token hash |
+| `POST /v1/exec` | Bearer device token | Runs `/bin/bash -lc <command>` in `--workdir` as the invoking user, `start_new_session=True`, process-group kill on timeout; returns exit code, stdout, stderr, timed_out, duration_ms |
+
+Limits: 8 KB request bodies, 4,000-char commands, timeout 1–300 s (default 60), 16,000-char stdout/stderr clips each on the desktop, 6,000-char combined clip in the app. Agent logs only `exec device=<id> exit=<code> duration_ms=<ms> timed_out=<bool>`.
+
+## QR scanner
+
+`QrScannerScreen` requests `CAMERA` at runtime, binds a CameraX `Preview` + `ImageAnalysis` (keep-only-latest) to the lifecycle, and decodes the Y plane with ZXing `MultiFormatReader` (`QR_CODE`, `TRY_HARDER`). Frames are repacked to a contiguous row-major luminance buffer to handle row stride padding. Analysis is throttled (120 ms) and stops after the first successful scan. CameraX is initialized only on this screen and unbound/shut down on dispose. No Play Services or ML Kit.
 
 ## Canonical types
 
-- `ChatMessage(id, role, content, reasoning, modelId, createdAt, isError)`
+- `ChatMessage(id, role[USER|ASSISTANT|TOOL], content, reasoning, modelId, createdAt, isError, toolName?, exitCode?)`
 - `Conversation(id, title, modelId, messages, updatedAt)`
-- `ProviderRequest(model, messages, apiKey, localBaseUrl, localModel)`
+- `ProviderRequest(model, messages, apiKey, localBaseUrl?, localModel?, systemPrompt?)`
 - `ProviderEvent.TextDelta | ReasoningDelta | Done`
-- `ProviderException(message, statusCode?)`
-- `ModelSpec(id, provider, displayName, role, context, price, tags, note, setup)`
+- `PendingCommand(id, conversationId, messageId, command, state[PENDING|RUNNING|DONE|FAILED|CANCELLED], exitCode?, error?)`
+- `DesktopPairingPayload`, `DesktopPairing`, `DesktopExecResult`
 
-Provider adapters normalize wire formats into these types. v0.1 handles text and reasoning deltas; tool calls, citations, images, usage and provider continuation tokens (Anthropic thinking signatures, Gemini thought signatures, OpenAI reasoning items, DeepSeek reasoning content) are not persisted yet. Preserving them is a requirement for the tool-calling milestone because stripping them breaks multi-turn tool use.
+v0.2 still handles text/reasoning only for provider-native features. Provider continuation tokens (Anthropic thinking signatures, Gemini thought signatures, OpenAI reasoning items) are not persisted yet; native function/tool calling is future work. The `desktop-exec` block protocol is provider-agnostic and works with every adapter today.
 
-## Provider notes
+## Provider adapters
 
-| Adapter | Endpoint | Request shape | Parsed events |
+| Adapter | Endpoint | System prompt | Tool result mapping |
 |---|---|---|---|
-| OpenAI | `https://api.openai.com/v1/responses` | `model`, `input` array of role/content, `store:false`, `stream:true` | `response.output_text.delta`, `response.reasoning_*_text.delta`, `response.completed`, `response.failed`/`error` |
-| Anthropic | `https://api.anthropic.com/v1/messages` | `model`, `max_tokens:4096`, `stream:true`, `messages`, headers `x-api-key` + `anthropic-version: 2023-06-01` | `text_delta`, `thinking_delta`, initial text/thinking blocks, `message_stop`, `error` |
-| Gemini | `…/v1beta/models/{model}:streamGenerateContent?alt=sse` | `contents` with `user`/`model` roles and `parts`, `generationConfig.maxOutputTokens=4096`, header `x-goog-api-key` | candidate parts (`thought:true` → reasoning), errors, prompt blocks |
-| DeepSeek | `https://api.deepseek.com/chat/completions` | Chat Completions with `deepseek-flash` / `deepseek-v4-pro`, `stream_options.include_usage` | `delta.content`, `delta.reasoning_content` / `reasoning` |
-| Local | `<base>/v1/chat/completions` (normalized) | Chat Completions, no `stream_options`, optional bearer token | same as DeepSeek; no usage chunk assumed |
-| Demo | none | fixed sample text | simulated reasoning + text chunks, `Done` |
-
-**Not yet exercised against live APIs.** The request builders and SSE parsers are covered by unit tests with fixture frames. Before a public release, each adapter must be smoke-tested with a real key, including HTTP error bodies (400/401/404/429/5xx).
+| OpenAI | `https://api.openai.com/v1/responses` | `instructions` | role `user`, prefixed content |
+| Anthropic | `https://api.anthropic.com/v1/messages` | top-level `system` | role `user`, prefixed content |
+| Gemini | `…/v1beta/models/{model}:streamGenerateContent?alt=sse` | `systemInstruction.parts[].text` | role `user`, prefixed content |
+| DeepSeek | `https://api.deepseek.com/chat/completions` | leading `system` message | role `user`, prefixed content |
+| Local | `<base>/v1/chat/completions` | leading `system` message | role `user`, prefixed content |
+| Demo | none | detects `desktop-exec` in prompt | emits `uname -sm`, then acknowledges a TOOL result |
 
 ## Catalog
 
-`ModelCatalog` is a bundled snapshot (`AS_OF = 2026-12-18`). It contains provider metadata, models, setup kind (`NONE`, `CLOUD_KEY`, `LOCAL_SERVER`), and `deprecatedAliases` (`gemini-4-argon → gemini-4-carbon`). `byId` resolves aliases before lookup and falls back to the offline demo model so stale persisted selections cannot crash startup.
-
-Planned: fetch a signed catalog JSON (Ed25519) with a bundled fallback and user overrides. The app must not require a release to learn about a new checkpoint or retirement.
+`ModelCatalog` is a terse bundled snapshot (`AS_OF = 2026-12-18`): `ModelSpec(id, provider, displayName, meta, setup)` and `deprecatedAliases` (`gemini-4-argon → gemini-4-carbon`). The UI shows only name + one short meta line; dates, prices context and release notes live in `docs/MODEL_CATALOG.md`. A signed remote catalog remains planned.
 
 ## Security design
 
-- **Secrets:** AES-256-GCM key generated in AndroidKeyStore, alias `manyfold.secrets.v1`. Packed format is `[ivLength][iv][ciphertext]` in app-private SharedPreferences. `put()` uses `commit()` and returns success; `SecureKeyStore` has no plaintext fallback. Startup readiness checks use `contains()` and never decrypt.
-- **Backups:** `allowBackup=false`, `fullBackupContent=false`, and `data_extraction_rules.xml` exclude root/file/database/sharedpref/external from cloud backup and device transfer.
-- **Cleartext:** `usesCleartextTraffic=true` exists only for LAN model servers. `LocalEndpoint.validate` allows `http` only for localhost, `*.local`, `*.lan`, `*.home.arpa`, single-label hostnames, RFC1918, link-local, CGNAT/Tailscale and IPv6 ULA/link-local. Cloud adapter URLs are hard-coded HTTPS. The local URL is validated again immediately before the request is built.
-- **Network surface:** only `INTERNET` permission. No WebView, no dynamic code loading, no ads/analytics SDK, no exported components besides the launcher activity.
-- **Data at rest:** v0.1 conversation JSON is app-private but not separately encrypted. This is documented in SECURITY.md and planned for v0.2 (SQLCipher or equivalent).
-- **Persistence:** file writes use a temp file + rename on a single-threaded IO dispatcher to prevent stale-snapshot races.
+- **Secrets:** AES-256-GCM key in AndroidKeyStore (`manyfold.secrets.v1`); ciphertext + IV in app-private SharedPreferences; no plaintext fallback; `commit()` checked. `contains()` presence checks avoid Keystore work at startup. Desktop pairing JSON is encrypted with the same store.
+- **Backups:** `allowBackup=false`, `fullBackupContent=false`, `data_extraction_rules.xml` excludes all domains from cloud backup and device transfer.
+- **Transport:** cloud adapters use hard-coded HTTPS; desktop bridge uses pinned self-signed HTTPS (leaf SHA-256 from QR); local OpenAI-compatible servers may use HTTP only for private/local hosts (`LocalEndpoint.validate`, repeated at request time).
+- **Permissions:** `INTERNET`, optional `CAMERA`; camera marked non-required. No storage, location, contacts, microphone or notification permissions.
+- **Exported components:** launcher activity only; it handles the `manyfold://pair` VIEW intent and passes the URI directly to the pairing parser.
+- **Data at rest:** conversation JSON is app-private, not separately encrypted yet; documented in SECURITY.md.
 
-## Planned architecture changes
+## Planned changes
 
 | Milestone | Change |
 |---|---|
-| v0.1.5 | Add OpenAI SIWC OAuth (loopback listener on `127.0.0.1`, PKCE, dynamic client registration, JWKS/ID-token validation, refresh-token rotation) inside the OpenAI adapter behind a build flag. Keep API-key mode untouched. |
-| v0.2 | Add optional `:engine-local` module (llama.cpp JNI, arm64-only flavor, GGUF downloader with SHA-256 + foreground notification), replace JSON store with encrypted SQLite, add mDNS/data-store discovery, compare mode. |
-| v0.3 | MCP client with per-tool allowlists/approval cards, encrypted export/import, web search/BYO SearXNG, multimodal attachments, baseline profiles. |
-| v1.0 | Multi-module split if compile times justify it; no DI framework required. |
+| Next | Native provider tool calling in addition to `desktop-exec`; desktop file transfer/screenshots; certificate rotation/revocation CLI; encrypted SQLite store; OpenAI SIWC OAuth for OSS apps behind a flag. |
+| v0.3 | Optional `:engine-local` llama.cpp module (arm64 flavor, GGUF downloader with SHA-256, foreground notification), mDNS discovery, MCP client with approvals, baseline profiles/Macrobenchmark. |
+| v1.0 | Multi-module split only if compile times justify; signed reproducible releases + F-Droid metadata. |

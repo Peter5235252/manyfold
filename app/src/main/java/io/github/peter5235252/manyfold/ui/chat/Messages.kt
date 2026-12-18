@@ -1,5 +1,6 @@
 package io.github.peter5235252.manyfold.ui.chat
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,7 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.peter5235252.manyfold.data.ChatMessage
 import io.github.peter5235252.manyfold.data.ModelCatalog
+import io.github.peter5235252.manyfold.data.ProviderId
 import io.github.peter5235252.manyfold.data.Role
+import io.github.peter5235252.manyfold.ui.CommandState
+import io.github.peter5235252.manyfold.ui.PendingCommand
 import io.github.peter5235252.manyfold.ui.StreamingTextState
 import io.github.peter5235252.manyfold.ui.components.providerColor
 
@@ -54,6 +59,9 @@ fun MessageList(
     messages: List<ChatMessage>,
     isStreaming: Boolean,
     streamingText: StreamingTextState,
+    pendingCommands: List<PendingCommand>,
+    onApproveCommand: (String) -> Unit,
+    onCancelCommand: (String) -> Unit,
     listState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
@@ -74,10 +82,18 @@ fun MessageList(
             key = { it.id },
             contentType = { it.role },
         ) { message ->
+            val commands = if (pendingCommands.isEmpty()) {
+                emptyList()
+            } else {
+                pendingCommands.filter { it.messageId == message.id }
+            }
             MessageItem(
                 message = message,
                 isStreaming = message.id == streamingId,
                 streamingText = streamingText,
+                commands = commands,
+                onApproveCommand = onApproveCommand,
+                onCancelCommand = onCancelCommand,
             )
         }
     }
@@ -88,17 +104,26 @@ private fun MessageItem(
     message: ChatMessage,
     isStreaming: Boolean,
     streamingText: StreamingTextState?,
+    commands: List<PendingCommand>,
+    onApproveCommand: (String) -> Unit,
+    onCancelCommand: (String) -> Unit,
 ) {
     when (message.role) {
         Role.USER -> UserMessage(message.content)
-        Role.ASSISTANT -> AssistantMessage(message, isStreaming, streamingText)
+        Role.TOOL -> ToolResultCard(message)
+        Role.ASSISTANT -> AssistantMessage(
+            message = message,
+            isStreaming = isStreaming,
+            streamingText = streamingText,
+            commands = commands,
+            onApproveCommand = onApproveCommand,
+            onCancelCommand = onCancelCommand,
+        )
     }
 }
 
 @Composable
 private fun UserMessage(text: String) {
-    // Read the window width once instead of using BoxWithConstraints
-    // subcomposition for every user message.
     val density = LocalDensity.current
     val containerWidthPx = LocalWindowInfo.current.containerSize.width
     val maxBubbleWidth = with(density) { (containerWidthPx * 0.84f).toDp() }
@@ -126,6 +151,9 @@ private fun AssistantMessage(
     message: ChatMessage,
     isStreaming: Boolean,
     streamingText: StreamingTextState?,
+    commands: List<PendingCommand>,
+    onApproveCommand: (String) -> Unit,
+    onCancelCommand: (String) -> Unit,
 ) {
     val model = remember(message.modelId) {
         message.modelId.takeIf { it.isNotBlank() }?.let(ModelCatalog::byId)
@@ -149,8 +177,6 @@ private fun AssistantMessage(
         }
 
         if (isStreaming && streamingText != null) {
-            // Streaming path: only this leaf reads snapshot state, so token
-            // deltas never recompose the top bar, composer or message list.
             StreamingBody(streamingText)
         } else {
             if (message.reasoning.isNotBlank()) {
@@ -159,11 +185,12 @@ private fun AssistantMessage(
             if (message.content.isNotBlank()) {
                 val blocks = remember(message.content) { parseContentBlocks(message.content) }
                 val textColor = if (message.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                // Text selection is useful after a reply settles; skip its extra
-                // modifiers while streaming.
                 SelectionContainer {
-                    ContentBlocks(blocks, textColor)
+                    ContentBlocks(blocks, textColor, hideDesktopExec = commands.isNotEmpty())
                 }
+            }
+            for (command in commands) {
+                CommandApprovalCard(command, onApproveCommand, onCancelCommand)
             }
         }
     }
@@ -178,8 +205,7 @@ private fun StreamingBody(streamingText: StreamingTextState) {
     }
     if (content.isNotEmpty()) {
         // One plain Text node during streaming: no Markdown parse, no selection
-        // modifiers, no code-block subcomposition. The settled message is
-        // rendered with full formatting in one pass when streaming finishes.
+        // modifiers, no code-block subcomposition. Settled messages get full formatting.
         Text(
             text = content,
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp),
@@ -204,7 +230,11 @@ private fun StreamingBody(streamingText: StreamingTextState) {
 }
 
 @Composable
-private fun ContentBlocks(blocks: List<ContentBlock>, textColor: Color) {
+private fun ContentBlocks(
+    blocks: List<ContentBlock>,
+    textColor: Color,
+    hideDesktopExec: Boolean,
+) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -216,7 +246,13 @@ private fun ContentBlocks(blocks: List<ContentBlock>, textColor: Color) {
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp),
                     color = textColor,
                 )
-                is ContentBlock.Code -> CodeBlock(block.language, block.code)
+                is ContentBlock.Code -> {
+                    val isDesktopExec = block.language.trim().substringBefore(' ')
+                        .equals("desktop-exec", ignoreCase = true)
+                    if (!(hideDesktopExec && isDesktopExec)) {
+                        CodeBlock(block.language, block.code)
+                    }
+                }
             }
         }
     }
@@ -302,16 +338,146 @@ private fun CodeBlock(language: String, code: String) {
     }
 }
 
+@Composable
+private fun ToolResultCard(message: ChatMessage) {
+    val preview = remember(message.content) {
+        val text = message.content.trimEnd()
+        if (text.length <= MAX_TOOL_PREVIEW_CHARS) text else text.take(MAX_TOOL_PREVIEW_CHARS) + "\n…"
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(start = 2.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(7.dp).background(providerColor(ProviderId.LOCAL), CircleShape))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "Desktop · exit ${message.exitCode ?: "?"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(12.dp),
+            ) {
+                Text(
+                    text = preview,
+                    style = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommandApprovalCard(
+    command: PendingCommand,
+    onApprove: (String) -> Unit,
+    onCancel: (String) -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).background(providerColor(ProviderId.LOCAL), CircleShape))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Desktop command",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                if (command.state == CommandState.PENDING) {
+                    Text(
+                        text = "Needs approval",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+            }
+            Spacer(Modifier.size(8.dp))
+            Text(
+                text = command.command,
+                style = TextStyle(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.size(8.dp))
+            when (command.state) {
+                CommandState.PENDING -> Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { onCancel(command.id) }) { Text("Cancel") }
+                    Spacer(Modifier.width(4.dp))
+                    Button(
+                        onClick = { onApprove(command.id) },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+                    ) { Text("Run") }
+                }
+                CommandState.RUNNING -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        strokeWidth = 1.6.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Running…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                CommandState.DONE -> Text(
+                    text = "Ran on desktop · exit ${command.exitCode ?: "?"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (command.exitCode == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                CommandState.FAILED -> Text(
+                    text = command.error ?: "Could not run the command.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                CommandState.CANCELLED -> Text(
+                    text = "Cancelled.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 internal sealed interface ContentBlock {
     data class Prose(val text: String) : ContentBlock
     data class Code(val language: String, val code: String) : ContentBlock
 }
 
 /**
- * Tiny fenced-code splitter. v0.1 intentionally supports prose + fenced code
- * blocks only: no heavy Markdown parser, no regex backtracking, no WebView.
- * An unclosed fence is treated as a streaming code block so it does not flash
- * as raw backticks while tokens arrive.
+ * Tiny fenced-code splitter. v0.1 supports prose + fenced code blocks only:
+ * no heavy Markdown parser, no regex backtracking, no WebView. An unclosed
+ * fence is treated as a streaming code block so it does not flash as raw
+ * backticks while tokens arrive.
  */
 internal fun parseContentBlocks(text: String): List<ContentBlock> {
     val blocks = ArrayList<ContentBlock>(4)
@@ -342,3 +508,5 @@ internal fun parseContentBlocks(text: String): List<ContentBlock> {
     }
     return blocks
 }
+
+private const val MAX_TOOL_PREVIEW_CHARS = 1200

@@ -50,4 +50,10 @@ class CatalogTest {
         assertEquals(SetupKind.CLOUD_KEY, ModelCatalog.byId("gpt-6.3-astra").setup)
         assertFalse(ModelCatalog.models.isEmpty())
     }
+
+    @Test
+    fun `picker metadata stays terse`() {
+        assertTrue(ModelCatalog.models.all { it.meta.length <= 28 })
+        assertTrue(ModelCatalog.models.none { it.meta.contains("2026") || it.meta.contains("Released") })
+    }
 }

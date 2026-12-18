@@ -12,12 +12,12 @@ class LocalEndpointTest {
     @Test
     fun `normalizes common local server base URLs`() {
         assertEquals(
-            "http://192.168.1.8:11434/v1/chat/completions",
-            LocalEndpoint.chatCompletionsUrl("http://192.168.1.8:11434"),
+            "http://192.168.1.50:11434/v1/chat/completions",
+            LocalEndpoint.chatCompletionsUrl("http://192.168.1.50:11434"),
         )
         assertEquals(
-            "http://192.168.1.8:11434/v1/chat/completions",
-            LocalEndpoint.chatCompletionsUrl("http://192.168.1.8:11434/"),
+            "http://192.168.1.50:11434/v1/chat/completions",
+            LocalEndpoint.chatCompletionsUrl("http://192.168.1.50:11434/"),
         )
         assertEquals(
             "https://llm.example.ts.net/v1/chat/completions",
@@ -31,7 +31,7 @@ class LocalEndpointTest {
 
     @Test
     fun `allows http only for private and local hosts`() {
-        assertNull(LocalEndpoint.validate("http://192.168.1.8:11434"))
+        assertNull(LocalEndpoint.validate("http://192.168.1.50:11434"))
         assertNull(LocalEndpoint.validate("http://10.0.0.5:8080/v1"))
         assertNull(LocalEndpoint.validate("http://172.20.1.2:8080"))
         assertNull(LocalEndpoint.validate("http://localhost:11434"))

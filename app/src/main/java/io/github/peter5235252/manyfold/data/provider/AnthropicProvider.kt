@@ -1,6 +1,7 @@
 package io.github.peter5235252.manyfold.data.provider
 
 import io.github.peter5235252.manyfold.data.Role
+import io.github.peter5235252.manyfold.data.providerContent
 import kotlinx.coroutines.flow.Flow
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -27,20 +28,23 @@ class AnthropicProvider(private val client: OkHttpClient) : ChatProvider {
     internal fun buildRequestBody(request: ProviderRequest): JSONObject {
         val messages = JSONArray()
         request.messages.forEach { message ->
-            if (message.content.isBlank()) return@forEach
+            val content = message.providerContent()
+            if (content.isBlank()) return@forEach
             messages.put(
                 JSONObject()
-                    .put("role", if (message.role == Role.USER) "user" else "assistant")
-                    .put("content", message.content),
+                    .put("role", if (message.role == Role.ASSISTANT) "assistant" else "user")
+                    .put("content", content),
             )
         }
         // Thinking/effort defaults are left to the API for v0.1. max_tokens is
         // required by the Messages API and kept modest for predictable cost.
-        return JSONObject()
+        val body = JSONObject()
             .put("model", request.model.id)
             .put("max_tokens", 4096)
             .put("stream", true)
             .put("messages", messages)
+        request.systemPrompt?.takeIf { it.isNotBlank() }?.let { body.put("system", it) }
+        return body
     }
 
     internal fun parseFrame(frame: SseFrame): List<ProviderEvent> {

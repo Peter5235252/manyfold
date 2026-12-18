@@ -2,119 +2,139 @@
 
 **Many models. One private chat.**
 
-Manyfold is an open-source, low-memory Android chat client for OpenAI, Anthropic Claude, Google Gemini, DeepSeek, and local OpenAI-compatible models. It is built for de-Googled and custom-ROM phones first: no Google Play Services, no accounts, no telemetry, no ads, and no bundled analytics.
+Manyfold is an open-source, low-memory Android chat client for OpenAI, Anthropic Claude, Google Gemini, DeepSeek, local OpenAI-compatible servers, and a paired desktop PC. It is built for de-Googled and custom-ROM phones: no Google Play Services, no accounts, no telemetry, no ads, and no bundled analytics.
 
-> **Status:** `v0.1.0` initial vertical slice (December 18, 2026). The app builds, passes lint and 23 unit tests, and was exercised on a 2 GB Redmi 9AT running Yaoyoro Project 14.1 (Android 14). Real provider calls require your own API keys; no live keys were available during development, so request/response handling is covered by protocol tests rather than live billing tests.
+Licensed under **GPL-3.0-only**.
+
+> **Status:** `v0.2.0` (December 18, 2026). 35 Android unit tests and 4 desktop-agent tests pass; Android Lint reports no issues. The app has been exercised on a 2 GB Redmi 9AT running Yaoyoro Project 14.1 (Android 14), including real QR-link pairing and shell-command execution against the paired CachyOS desktop. Real cloud-provider calls still need your own API keys; request/response handling is covered by protocol tests.
 
 <p>
-  <img src="docs/screenshots/home-dark.png" width="23%" alt="Manyfold home screen in dark mode" />
-  <img src="docs/screenshots/chat-dark.png" width="23%" alt="Manyfold demo chat in dark mode" />
+  <img src="docs/screenshots/home-dark.png" width="23%" alt="Manyfold home screen" />
+  <img src="docs/screenshots/chat-dark.png" width="23%" alt="Manyfold demo chat" />
   <img src="docs/screenshots/models-dark.png" width="23%" alt="Manyfold model picker" />
   <img src="docs/screenshots/settings-dark.png" width="23%" alt="Manyfold settings" />
 </p>
 
-More screenshots: [chat in light mode](docs/screenshots/chat-light.png), [chat history](docs/screenshots/history-dark.png).
+<p>
+  <img src="docs/screenshots/desktop-approval.png" width="23%" alt="Desktop command awaiting approval" />
+  <img src="docs/screenshots/desktop-result.png" width="23%" alt="Desktop command result and follow-up" />
+  <img src="docs/screenshots/history-dark.png" width="23%" alt="Chat history" />
+</p>
 
-## What works in v0.1
+## What works in v0.2
 
-- **Streaming chat** with a model picker, setup hints, new chat, and saved chat history on the device.
+- **Minimal chat UI** — model chip, messages, composer. No catalog dates, release blurbs, pricing essays, disclaimers or footers in the chat surface or picker. Model details live in docs.
+- **Streaming chat** with a compact model picker, setup banner, new chat, and saved chat history on the device.
 - **Provider adapters:** OpenAI Responses, Anthropic Messages, Google Gemini, DeepSeek Chat Completions, and a generic OpenAI-compatible local server connector (Ollama, llama.cpp server, LM Studio, vLLM).
-- **Model catalog snapshot for December 2026:** GPT-6.3 Astra, GPT-6.2 Sol, Claude Fable 5.2, Opus/Sonnet/Haiku 5.5, Gemini 4 Carbon/Neon/Hydrogen, DeepSeek V4.1 Flash 1214, and V4 Pro. Retired Gemini 4 Argon is not selectable; its ID aliases to Carbon.
-- **Reasoning and code:** provider reasoning deltas are kept in a collapsible “Thinking” block; settled replies render fenced code blocks with a Copy button. During streaming, text is rendered as one lightweight plain `Text` and formatted once when the reply settles.
-- **Offline demo stream:** a clearly labelled non-AI test model that works with no key and no network, so the UI can be evaluated immediately.
-- **Secrets:** API keys and local server tokens are encrypted with AES-256-GCM using a key held in Android Keystore. There is no plaintext fallback.
-- **Privacy defaults:** no accounts, no analytics, no ads; cloud backup and device-transfer rules exclude app data; cloud endpoints are fixed HTTPS URLs. Cleartext HTTP is permitted only for localhost/private LAN/link-local/Tailscale/single-label local hosts.
-- **Low-memory UI:** fixed brand palette (no dynamic color), no image wallpaper/blur effects, no Navigation/DI/Room/Serialization libraries, R8 minification, and isolated streaming state. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+- **Model catalog for December 2026:** GPT-6.3 Astra, GPT-6.2 Sol; Claude Fable 5.2, Opus/Sonnet/Haiku 5.5; Gemini 4 Carbon/Neon/Hydrogen; DeepSeek V4.1 Flash 1214 and V4 Pro. Retired Gemini 4 Argon is not selectable and aliases to Carbon.
+- **Desktop bridge (new):** pair the phone with a PC agent via QR code, then let a model request shell commands that run only after you tap **Run**. Output returns to the model for a follow-up turn. Works across all providers via a simple `desktop-exec` block protocol; the offline Demo stream exercises the full loop without API keys.
+- **Security basics:** API keys, server tokens and the desktop pairing are encrypted with AES-256-GCM using Android Keystore; backup/transfer excluded; cloud endpoints are fixed HTTPS; desktop pairing uses pinned HTTPS with a single-use QR token and hashed device tokens.
+- **No GMS/Firebase/analytics/ads.** Only `INTERNET` and optional `CAMERA` permissions.
+- **Low-memory design:** no Hilt/Navigation/Room/serialization/WorkManager/Coil/WebView; CameraX + ZXing load only when the QR scanner opens; R8 release build; streaming updates isolated to a small leaf composable.
 
-## Measured on the target 2 GB phone
+## Desktop bridge in one minute
 
-Device: Redmi 9AT (`M2006C3LVG`, MediaTek MT6762G, 8× Cortex-A53, **1.84 GB RAM**, 720×1600 @ 60 Hz), Yaoyoro Project 14.1, Android 14, per-app heap growth limit **192 MB**. Release build, R8 enabled:
+On the PC (tested on CachyOS x86-64 with Python 3.14, OpenSSL 4.1 and `qrencode`; Python stdlib only):
+
+```bash
+python3 desktop/manyfold_desktop.py serve
+```
+
+The agent prints a QR code and the same pairing link. It advertises the PC’s LAN address first and Tailscale address second. If the firewall blocks TCP 8765, allow it only on the LAN/Tailscale interface (see [docs/DESKTOP_BRIDGE.md](docs/DESKTOP_BRIDGE.md)).
+
+On the phone:
+
+1. **Settings → Desktop → Scan QR code** (or **Paste pairing link**).
+2. After pairing, turn on **Shell commands**.
+3. Ask a model something that needs the PC. When its reply contains a command block, a **Desktop command** card appears with **Cancel** and **Run**.
+4. Tap **Run**. The command executes as your user in the PC’s home directory; the output returns as a tool result and the model continues.
+
+**Nothing runs without the Run tap.** The pairing QR is single-use and expires; device tokens are stored hashed on the PC; only `exit/device/duration` lines are logged. Read [docs/DESKTOP_BRIDGE.md](docs/DESKTOP_BRIDGE.md) before exposing the port; this feature is remote command execution by design.
+
+## Measured on the 2 GB target
+
+Device: Redmi 9AT (`M2006C3LVG`, MediaTek MT6762G, 8× Cortex-A53, **1.84 GB RAM**, 720×1600 @ 60 Hz), Yaoyoro Project 14.1, Android 14, heap growth limit **192 MB**. R8 release build:
 
 | Metric | Result |
-|---|---|
-| Release APK size | **1.47 MB** |
-| Cold start (`am start -W`) | **1.37–1.64 s** (steady ~1.4 s) |
+|---|---:|
+| Release APK | **~2.5 MB** (2.46 MB unsigned; 2.50 MB test-signed) |
+| Cold start (`am start -W`) | **1.53–1.77 s** (steady ~1.6 s) |
 | Hot launch | **~0.1 s** |
-| Total PSS (idle → after demo chat) | **45–52 MB** |
-| Long-chat scrolling | **11 ms** median frame, 90th percentile 14 ms, **4.2%** janky frames (71 frames) |
-| Mid-stream frames (demo stream) | **18 ms** median, 23.5% janky (17 frames) on this Helio G25-class CPU |
-| Settings scrolling | **12 ms** median, **3.2%** janky (124 frames) |
+| Total PSS | **35–50 MB** idle → after demo chat |
+| Chat streaming mid-stream frames | **18 ms** median, 23.5% janky on this Helio G25-class CPU |
+| Long-chat scrolling* | **11 ms** median, 90th 14 ms, **4.2%** janky (71 frames) |
+| Settings scrolling* | **12 ms** median, **3.2%** janky (124 frames) |
 
-The 2 GB device is an old, slow CPU; streaming text is intentionally throttled to ~15–20 UI updates per second while scrolling, typing, and navigation stay at display rate. Details and methodology are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+\* Scroll measurements were taken on the target device during the v0.1 performance pass; the list/streaming architecture is unchanged in v0.2. Cold start, PSS and APK size were re-measured for v0.2. Method and caveats: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Build
 
-Requirements: JDK 17+ (JDK 21 tested), Android SDK Platform **37.1**, Build-Tools **36.0.0**, and Platform-Tools. The project uses AGP 9.5.3 (built-in Kotlin), Kotlin 2.5.0, Compose BOM 2026.12.00, and Gradle 9.9.4 via the wrapper.
+Requirements: JDK 17+ (JDK 21 tested), Android SDK Platform **37.1**, Build-Tools **36.0.0**, Platform-Tools. Toolchain: AGP 9.5.3 (built-in Kotlin), Kotlin 2.5.0, Compose BOM 2026.12.00, Gradle 9.9.4, CameraX 1.7.0, ZXing core 3.5.4.
 
 ```bash
-# Point Gradle at your SDK (local.properties is git-ignored) or export ANDROID_HOME.
-echo "sdk.dir=/path/to/Android/Sdk" > local.properties
+echo "sdk.dir=/path/to/Android/Sdk" > local.properties   # git-ignored
 export JAVA_HOME=/path/to/jdk-21
 
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
+
+# Minified release (unsigned; F-Droid or your own signing key):
+./gradlew :app:assembleRelease
 ```
 
-Release (minified + resource-shrunk, unsigned for F-Droid or your own signing key):
+Desktop agent tests:
 
 ```bash
-./gradlew :app:assembleRelease
-# app/build/outputs/apk/release/app-release-unsigned.apk
+(cd desktop && python3 -m unittest -q test_manyfold_desktop.py)
 ```
 
 No `google-services.json`, Play Services, Firebase, or proprietary SDK is required.
 
-## Configure a model
+## Configure providers
 
-Open **Settings** (gear icon):
+Open **Settings** (gear icon). Cloud providers need an API key; **Local** accepts a base URL such as `http://192.168.1.50:11434`, a model name, and an optional token. A ChatGPT Plus or Claude Pro subscription is not an API key; OpenAI’s “Sign in with ChatGPT” flow for open-source apps is planned. See [docs/AUTH_AND_PROVIDERS.md](docs/AUTH_AND_PROVIDERS.md).
 
-1. **Cloud providers:** paste an OpenAI, Anthropic, Gemini, or DeepSeek API key and press **Save key**. Keys are encrypted on-device and only sent to that provider.
-2. **Local server:** enter the base URL (for example `http://192.168.1.8:11434`), the model name (for example `qwen4-35b-a3b`), and an optional bearer token. Manyfold appends `/v1/chat/completions` when needed.
-3. Pick a model from the chip at the top of the chat. If the selected model is not configured, a setup banner links straight to Settings.
+Demo stream works offline with no key and no network. With a desktop paired and Shell commands on, Demo stream emits a `desktop-exec` block so the approval chain can be tested safely.
 
-**Subscription note:** a ChatGPT Plus or Claude Pro subscription is not an API key. v0.1 uses official API keys for all cloud providers. OpenAI’s **Sign in with ChatGPT** flow for open-source apps is a planned v0.1.5 addition; Anthropic does not permit Claude.ai subscription OAuth in third-party apps. See [docs/AUTH_AND_PROVIDERS.md](docs/AUTH_AND_PROVIDERS.md).
+## Security and privacy
 
-## Privacy and security
-
-- Keys and server tokens are stored as Keystore-encrypted ciphertext in app-private preferences. Presence checks avoid decrypting keys at startup.
-- Chat history is stored in the app-private sandbox. `allowBackup=false` plus `data_extraction_rules.xml` exclude it from cloud backup and device transfer.
-- v0.1 chat history is **not yet separately encrypted** (SQLCipher/encrypted store is planned) and there is no encrypted export yet. Do not store secrets in prompts on rooted or shared devices.
-- Tool/agent execution is not implemented yet; there is no autonomous action surface to abuse.
-- Please report vulnerabilities privately — see [SECURITY.md](SECURITY.md).
+- Keys, tokens and the desktop pairing record are stored as Keystore-encrypted ciphertext in app-private preferences; startup checks never decrypt them.
+- Chat history is app-private JSON; `allowBackup=false` and `data_extraction_rules.xml` exclude everything from cloud backup and device transfer.
+- v0.2 chat history is **not separately encrypted at rest** yet (planned with SQLCipher/Room). Do not paste secrets into prompts on rooted or shared devices.
+- Desktop transport is HTTPS with the exact leaf certificate pinned from the pairing QR; device tokens are 256-bit and stored only as SHA-256 hashes on the PC. The agent never logs tokens or command output.
+- Local OpenAI-compatible HTTP endpoints are accepted only for private/local addresses (`LocalEndpoint.validate`). Cloud provider URLs are hard-coded HTTPS.
+- Report vulnerabilities privately — see [SECURITY.md](SECURITY.md).
 
 ## Project layout
 
 ```text
+desktop/
+├── manyfold_desktop.py        # zero-dependency HTTPS agent + QR pairing
+└── test_manyfold_desktop.py
+
 app/src/main/java/io/github/peter5235252/manyfold/
-├── MainActivity.kt
+├── MainActivity.kt            # edge-to-edge Compose host + manyfold://pair deep link
 ├── data/
-│   ├── Models.kt                 # bundled Dec 2026 catalog + provider metadata
-│   ├── ChatModels.kt             # ChatMessage, Conversation, Role
-│   ├── SecureKeyStore.kt         # Android Keystore AES-256-GCM
-│   ├── SettingsStore.kt          # non-secret prefs + encrypted secrets
-│   ├── ConversationStore.kt      # lightweight JSON persistence
-│   └── provider/
-│       ├── ChatProvider.kt       # request/events, SSE reader, HTTP errors
-│       ├── LocalEndpoint.kt      # URL normalization + cleartext host policy
-│       ├── OpenAiProvider.kt     # Responses API
-│       ├── AnthropicProvider.kt  # Messages API
-│       ├── GeminiProvider.kt     # streamGenerateContent?alt=sse
-│       ├── OpenAiCompatibleProvider.kt
-│       ├── DemoProvider.kt
-│       └── ProviderRegistry.kt
+│   ├── Models.kt              # terse model catalog
+│   ├── ChatModels.kt          # messages (user / assistant / tool)
+│   ├── Desktop.kt             # pairing codec + pinned-HTTPS desktop client
+│   ├── SecureKeyStore.kt      # Android Keystore AES-256-GCM
+│   ├── SettingsStore.kt       # prefs + encrypted keys/tokens/pairing
+│   ├── ConversationStore.kt   # lightweight JSON persistence
+│   └── provider/              # OpenAI, Anthropic, Gemini, DeepSeek, local, demo
 └── ui/
-    ├── ChatViewModel.kt          # state, single active generation, persistence
-    ├── StreamingTextState.kt     # leaf-scoped snapshot state for streaming
+    ├── ChatViewModel.kt       # state, generation, desktop approval loop
+    ├── StreamingTextState.kt  # leaf-scoped streaming state
     ├── ManyfoldApp.kt
-    ├── ModelReadiness.kt
-    ├── components/Common.kt      # BrandMark, provider colors
-    ├── chat/                     # ChatScreen, Messages, bottom sheets
-    ├── settings/SettingsScreen.kt
+    ├── chat/                  # ChatScreen, Messages, bottom sheets
+    ├── desktop/               # DesktopScreen, QrScannerScreen (CameraX + ZXing)
+    ├── settings/              # SettingsScreen
     └── theme/Theme.kt
 ```
 
 ## Documentation
 
+- [Desktop bridge guide](docs/DESKTOP_BRIDGE.md)
 - [Product requirements](docs/PRD.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Performance budget and measurements](docs/PERFORMANCE.md)
@@ -125,13 +145,12 @@ app/src/main/java/io/github/peter5235252/manyfold/
 
 ## Roadmap
 
-- **v0.1.5:** OpenAI “Continue with ChatGPT” OAuth for open-source apps (feature-flagged), real-key integration smoke tests, release signing and F-Droid metadata.
-- **v0.2:** on-device llama.cpp engine (Gemma 4 E2B/E4B, Qwen3.5 2B/4B), model manager with resumable downloads and SHA-256, encrypted database, LAN mDNS discovery, compare mode.
-- **v0.3:** encrypted export/import, MCP client with explicit approvals, provider-native web search/BYO SearXNG, audio/video input, optional Gemini Live / realtime voice, foldable layout.
-- **v1.0:** baseline profiles + Macrobenchmark CI, security review, signed reproducible releases.
+- **Next:** native provider tool-calling APIs (in addition to the uniform `desktop-exec` block), desktop file transfer/screenshot capture, OpenAI “Continue with ChatGPT” OAuth for open-source apps, encrypted chat database, baseline profiles + Macrobenchmark CI.
+- **v0.3:** on-device llama.cpp engine (Gemma 4 E2B/E4B, Qwen3.5 2B/4B) in an optional arm64 flavor, LAN mDNS discovery, MCP client with approvals, provider-native search/BYO SearXNG, audio/video input, optional realtime voice.
+- **v1.0:** security review, signed reproducible releases, F-Droid metadata.
 
 ## License
 
-Manyfold is licensed under the **Apache License 2.0**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Manyfold is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License, version 3 only** (GPL-3.0-only). See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-Manyfold is an independent project and is not affiliated with or endorsed by OpenAI, Anthropic, Google, DeepSeek, Alibaba, or any model provider. Model names and provider names are trademarks of their respective owners. “Manyfold” is a working project name.
+Manyfold is an independent project and is not affiliated with or endorsed by OpenAI, Anthropic, Google, DeepSeek, Alibaba, or any model provider. Model and provider names are trademarks of their respective owners. Model weights listed in the catalog keep their own licenses (for example Apache-2.0 for Gemma/Qwen, MIT for DeepSeek). “Manyfold” is a working project name.

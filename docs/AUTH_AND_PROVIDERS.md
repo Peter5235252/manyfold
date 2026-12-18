@@ -57,7 +57,7 @@ Sources: [SIWC overview](https://developers.openai.com/siwc), [OSS overview](htt
 
 ## Local OpenAI-compatible servers
 
-- Base URL examples: `http://192.168.1.8:11434` (Ollama), `http://192.168.1.8:8080` (llama.cpp server), `http://192.168.1.8:1234` (LM Studio), `http://gpu-box:8000` (vLLM).
+- Base URL examples: `http://192.168.1.50:11434` (Ollama), `http://192.168.1.50:8080` (llama.cpp server), `http://192.168.1.50:1234` (LM Studio), `http://gpu-box:8000` (vLLM).
 - Manyfold normalizes the URL to `<base>/v1/chat/completions`; a base ending in `/v1` or a full `/chat/completions` path is accepted.
 - Optional bearer token is stored encrypted like an API key.
 - **Cleartext policy:** HTTP is accepted only for localhost, `*.local`, `*.lan`, `*.home.arpa`, single-label hostnames, RFC 1918 ranges, link-local, CGNAT/Tailscale (`100.64.0.0/10`), IPv6 ULA (`fc00::/7`) and link-local (`fe80::/10`). Public hosts require HTTPS. Validation runs when saving settings and again when building the request.

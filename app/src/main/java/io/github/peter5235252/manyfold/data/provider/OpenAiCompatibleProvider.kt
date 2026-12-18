@@ -3,6 +3,7 @@ package io.github.peter5235252.manyfold.data.provider
 import io.github.peter5235252.manyfold.data.ChatMessage
 import io.github.peter5235252.manyfold.data.Role
 import io.github.peter5235252.manyfold.data.SettingsStore
+import io.github.peter5235252.manyfold.data.providerContent
 import kotlinx.coroutines.flow.Flow
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,7 +39,7 @@ class OpenAiCompatibleProvider(
             modelName = request.localModel?.takeIf { it.isNotBlank() } ?: SettingsStore.DEFAULT_LOCAL_MODEL
         }
 
-        val body = buildRequestBody(modelName, request.messages, includeUsage = deepSeek)
+        val body = buildRequestBody(modelName, request.messages, includeUsage = deepSeek, systemPrompt = request.systemPrompt)
         val builder = Request.Builder()
             .url(endpoint)
             .header("Accept", "text/event-stream")
@@ -51,14 +52,19 @@ class OpenAiCompatibleProvider(
         modelName: String,
         messages: List<ChatMessage>,
         includeUsage: Boolean = true,
+        systemPrompt: String? = null,
     ): JSONObject {
         val array = JSONArray()
+        systemPrompt?.takeIf { it.isNotBlank() }?.let { prompt ->
+            array.put(JSONObject().put("role", "system").put("content", prompt))
+        }
         messages.forEach { message ->
-            if (message.content.isBlank()) return@forEach
+            val content = message.providerContent()
+            if (content.isBlank()) return@forEach
             array.put(
                 JSONObject()
-                    .put("role", if (message.role == Role.USER) "user" else "assistant")
-                    .put("content", message.content),
+                    .put("role", if (message.role == Role.ASSISTANT) "assistant" else "user")
+                    .put("content", content),
             )
         }
         val body = JSONObject()

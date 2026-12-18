@@ -36,4 +36,12 @@ class ContentBlocksTest {
         assertTrue(parseContentBlocks("").isEmpty())
         assertTrue(parseContentBlocks("   \n\n ").isEmpty())
     }
+
+    @Test
+    fun `desktop-exec fence is exposed as a tagged code block`() {
+        val blocks = parseContentBlocks("Checking now.\n\n```desktop-exec\nuname -sm\n```\n")
+        assertEquals(2, blocks.size)
+        assertEquals(ContentBlock.Prose("Checking now."), blocks[0])
+        assertEquals(ContentBlock.Code("desktop-exec", "uname -sm\n"), blocks[1])
+    }
 }

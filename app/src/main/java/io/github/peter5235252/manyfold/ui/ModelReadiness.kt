@@ -12,7 +12,11 @@ fun ChatUiState.isModelReady(model: ModelSpec = selectedModel): Boolean = when (
 
 fun ChatUiState.setupHint(model: ModelSpec = selectedModel): String? = when {
     isModelReady(model) -> null
-    model.setup == SetupKind.LOCAL_SERVER ->
-        "Set your local server URL in Settings to use ${model.displayName}."
-    else -> "Add your ${ModelCatalog.provider(model.provider).keyLabel} in Settings to use ${model.displayName}."
+    model.setup == SetupKind.LOCAL_SERVER -> "Set a local server in Settings."
+    else -> {
+        val name = ModelCatalog.provider(model.provider).name
+        val first = name.firstOrNull()?.lowercaseChar()
+        val article = if (first != null && first in "aeiou") "an" else "a"
+        "Add $article $name key in Settings."
+    }
 }

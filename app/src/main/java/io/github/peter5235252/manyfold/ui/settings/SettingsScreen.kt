@@ -23,6 +23,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,13 +50,13 @@ import io.github.peter5235252.manyfold.data.ProviderId
 import io.github.peter5235252.manyfold.data.ProviderInfo
 import io.github.peter5235252.manyfold.data.SettingsStore
 import io.github.peter5235252.manyfold.ui.ChatUiState
-import io.github.peter5235252.manyfold.ui.components.BrandMark
 import io.github.peter5235252.manyfold.ui.components.providerColor
 
 @Composable
 fun SettingsScreen(
     state: ChatUiState,
     onBack: () -> Unit,
+    onOpenDesktop: () -> Unit,
     onSaveKey: (ProviderId, String) -> Boolean,
     onClearKey: (ProviderId) -> Unit,
     onSaveLocal: (String, String, String?) -> Boolean,
@@ -78,21 +80,43 @@ fun SettingsScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
+            modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, modifier = Modifier.size(46.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to chat")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
             Text("Settings", style = MaterialTheme.typography.titleLarge)
         }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item(key = "privacy") { PrivacyCard() }
+            item(key = "privacy") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = "Keys are encrypted on this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            item(key = "desktop") {
+                DesktopRow(desktopName = state.desktopName, onClick = onOpenDesktop)
+            }
 
             state.settingsError?.let { message ->
                 item(key = "error") { SettingsMessage(message, isError = true) }
@@ -188,45 +212,37 @@ fun SettingsScreen(
                     },
                 )
             }
-
-            item(key = "footer") {
-                Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                    DemoNote()
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "Manyfold 0.1.0 · Apache-2.0 · Model catalog snapshot ${ModelCatalog.AS_OF}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    )
-                }
-            }
         }
     }
 }
 
 @Composable
-private fun PrivacyCard() {
+private fun DesktopRow(desktopName: String?, onClick: () -> Unit) {
     Surface(
+        onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BrandMark(modifier = Modifier.size(38.dp))
-            Spacer(Modifier.size(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text("Private by default", style = MaterialTheme.typography.titleSmall)
+                Text("Desktop", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    text = "Keys are encrypted with Android Keystore (AES-256-GCM). " +
-                        "There are no accounts, analytics or ads. Prompts go only to the provider you choose.",
+                    text = if (desktopName != null) "Paired · $desktopName" else "Not paired",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }
@@ -242,7 +258,7 @@ private fun SettingsMessage(message: String, isError: Boolean) {
         Text(
             text = message,
             style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
         )
     }
 }
@@ -259,26 +275,20 @@ private fun ProviderKeyCard(
     val info = ModelCatalog.provider(provider)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(13.dp)) {
             ProviderHeader(info, configured)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = info.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = input,
                 onValueChange = onInputChange,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
-                label = { Text(if (configured) "Replace ${info.keyLabel}" else info.keyLabel) },
+                label = { Text(if (configured) "Replace key" else info.keyLabel) },
                 placeholder = { Text(info.keyHint) },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
@@ -287,7 +297,7 @@ private fun ProviderKeyCard(
                 ),
                 keyboardActions = KeyboardActions(onDone = { onSave() }),
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -302,9 +312,9 @@ private fun ProviderKeyCard(
                     onClick = onSave,
                     enabled = input.isNotBlank(),
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 7.dp),
                 ) {
-                    Text(if (configured) "Replace key" else "Save key")
+                    Text(if (configured) "Replace" else "Save")
                 }
             }
         }
@@ -324,27 +334,22 @@ private fun ProviderHeader(info: ProviderInfo, configured: Boolean) {
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.weight(1f),
         )
-        StatusBadge(configured = configured)
+        Text(
+            text = if (configured) "Saved" else "Not set",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (configured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .background(
+                    color = if (configured) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                )
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        )
     }
-}
-
-@Composable
-private fun StatusBadge(configured: Boolean) {
-    Text(
-        text = if (configured) "Configured" else "Not set",
-        style = MaterialTheme.typography.labelSmall,
-        color = if (configured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .background(
-                color = if (configured) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-                shape = RoundedCornerShape(8.dp),
-            )
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-    )
 }
 
 @Composable
@@ -362,19 +367,13 @@ private fun LocalServerCard(
     val info = ModelCatalog.provider(ProviderId.LOCAL)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(13.dp)) {
             ProviderHeader(info, configured)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = info.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = url,
                 onValueChange = onUrlChange,
@@ -382,34 +381,33 @@ private fun LocalServerCard(
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 label = { Text("Server URL") },
-                placeholder = { Text("http://192.168.1.8:11434") },
+                placeholder = { Text("http://192.168.1.50:11434") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             OutlinedTextField(
                 value = model,
                 onValueChange = onModelChange,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
-                label = { Text("Model name") },
+                label = { Text("Model") },
                 placeholder = { Text(SettingsStore.DEFAULT_LOCAL_MODEL) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             OutlinedTextField(
                 value = token,
                 onValueChange = onTokenChange,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
-                label = { Text(if (configured) "Replace server token (optional)" else "Server token (optional)") },
-                placeholder = { Text("Leave blank if the server does not require one") },
+                label = { Text(if (configured) "Replace token (optional)" else "Token (optional)") },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onSave() }),
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -424,35 +422,16 @@ private fun LocalServerCard(
                     onClick = onSave,
                     enabled = url.isNotBlank(),
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 7.dp),
                 ) {
-                    Text("Save server")
+                    Text("Save")
                 }
             }
-            Spacer(Modifier.height(4.dp))
             Text(
-                text = "HTTP is accepted only for localhost, private LAN, link-local and Tailscale addresses. " +
-                    "Use HTTPS or Tailscale for remote servers.",
+                text = "Ollama, llama.cpp, LM Studio or vLLM. HTTP only on local networks.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-    }
-}
-
-@Composable
-private fun DemoNote() {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-    ) {
-        Text(
-            text = "Demo stream is always available for offline UI testing — no key or network needed. " +
-                "It is not an AI model.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-        )
     }
 }

@@ -33,7 +33,7 @@ Device: Redmi 9AT (`M2006C3LVG`, MediaTek MT6762G, 8× Cortex-A53, **1.84 GB RAM
 | Metric | Result |
 |---|---|
 | Release APK size | **1.47 MB** |
-| Cold start (`am start -W`) | **1.37–1.56 s** |
+| Cold start (`am start -W`) | **1.37–1.64 s** (steady ~1.4 s) |
 | Hot launch | **~0.1 s** |
 | Total PSS (idle → after demo chat) | **45–52 MB** |
 | Long-chat scrolling | **11 ms** median frame, 90th percentile 14 ms, **4.2%** janky frames (71 frames) |

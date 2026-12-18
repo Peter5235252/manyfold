@@ -19,7 +19,7 @@ Android Studio / emulator were not used; all numbers are from the physical devic
 | Metric | Budget | Measured v0.1.0 (R8 release) |
 |---|---|---|
 | Release APK download size | ≤ 5 MB | **1.47 MB** (2.78 MB uncompressed) |
-| Cold start (`am start -W` TotalTime) | ≤ 2.0 s | **1.37–1.56 s** (first launch after `pm clear`: 1.49 s) |
+| Cold start (`am start -W` TotalTime) | ≤ 2.0 s | **1.37–1.64 s** (steady ~1.4 s; first launch after `pm clear`: 1.49–1.64 s) |
 | Hot launch | ≤ 200 ms | **~100 ms** |
 | Total PSS after launch | ≤ 64 MB | **~45–46 MB** |
 | Total PSS after demo chat | ≤ 64 MB | **~50–51 MB** |

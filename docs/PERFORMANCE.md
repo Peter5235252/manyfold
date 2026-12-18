@@ -50,7 +50,7 @@ Android Studio / emulator were not used; all numbers are from the physical devic
 11. **Markdown only at settle.** Block parsing, inline `AnnotatedString` building, table sizing and code tokenization run once when a stream finishes, not on each 50 ms delta. Parsed blocks live in `remember(message.content)`; table cell strings and highlighted code are remembered. Streaming still renders one plain `Text`. The Markdown engine is pure Kotlin with no new dependencies.
 12. **Static visual richness.** Gradients (brand mark, user bubble, send button, empty-state glow) are drawn by Compose without blur, large bitmaps or animations; provider/GitHub/web/terminal badges are vector/Canvas tiles. Source cards collapse to the top 4 with a Show all toggle; GitHub lists cap fetched items (50 repos, 30 issues/PRs, 12 shown per section).
 13. **Attachments stay bounded.** Image decode uses `inSampleSize`, re-encodes to JPEG (metadata stripped), and caps at 1568 px / 4 MB. Requests keep full attachments only on the two newest user turns (≤12 MB); older turns become text markers. Office/text extraction is capped at 60k chars. PDF previews are small JPEGs rendered once.
-14. **Read-only tool loop is bounded.** At most 4 automatic tool rounds per user message; tool results are truncated (GitHub text 60k/logs 24k, web pages 14k), and network/disk work runs on IO. New UI uses static Canvas glyphs/badges and no new dependencies; APK remains ~2.6 MB.
+14. **Tool loop is bounded.** At most 4 automatic tool rounds plus one final no-tool answer; tool results are truncated (GitHub text 60k/logs 24k, web pages 14k), and network/disk work runs on IO. New UI uses static Canvas glyphs/badges and no new dependencies; APK remains ~2.6 MB.
 
 ## Measurement commands
 
@@ -88,7 +88,7 @@ v0.2.0 + attachments + GitHub + provider-native tools (final build) on Redmi 9AT
 | Hot launch | ~100 ms |
 | PSS at home with restored chats | 56.8 MB (56,849 KB) |
 | PSS with rendered DeepSeek web-search reply | 48.4 MB (measured on the previous polish build) |
-| Android unit tests | 86 passing |
+| Android unit tests | 87 passing |
 
 Live on-device verification for this build: GitHub token connect/repo browse/repo context attach; DeepSeek provider-native `github_read_file` and `fetch_url` tool calls + results; text, `.docx`, image and PDF attachment understanding; non-condescending style checks. Test chats/attachments/GitHub token were removed and the original chat history restored afterward.
 

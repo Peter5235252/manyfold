@@ -83,5 +83,16 @@ class SystemPromptTest {
         assertTrue(desktop.contains("cachyos-desktop"))
         assertTrue(desktop.contains("```desktop-exec"))
         assertTrue(desktop.contains("at most one desktop-exec block per reply"))
+
+        val nativeDesktop = SystemPrompt.build(
+            winterMorning,
+            webSearchEnabled = true,
+            desktopEnabled = true,
+            desktopName = "cachyos-desktop",
+            desktopNativeTool = true,
+        )
+        assertTrue(nativeDesktop.contains("`desktop_exec` tool"))
+        assertTrue(nativeDesktop.contains("Never use fetch_url or web search to inspect or change the user's own PC"))
+        assertFalse(nativeDesktop.contains("The only accepted format is one fenced code block"))
     }
 }

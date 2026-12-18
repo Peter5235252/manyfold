@@ -27,6 +27,49 @@ fun parseToolArguments(raw: String): JSONObject =
         if (raw.isBlank()) JSONObject() else JSONObject(raw)
     }.getOrDefault(JSONObject())
 
+/**
+ * Guarantees provider validity before a request: every assistant `toolCalls`
+ * entry must be followed by tool messages matching its id, and orphan tool
+ * messages are dropped. This heals old conversations that may have a dangling
+ * call (for example after a stopped stream or an older tool-loop limit bug).
+ */
+fun sanitizeToolHistory(messages: List<ChatMessage>): List<ChatMessage> {
+    val out = ArrayList<ChatMessage>(messages.size)
+    var i = 0
+    while (i < messages.size) {
+        val message = messages[i]
+        if (message.role == Role.TOOL && !message.toolCallId.isNullOrBlank()) {
+            i++
+            continue
+        }
+        if (message.role == Role.ASSISTANT && message.toolCalls.isNotEmpty()) {
+            var j = i + 1
+            val toolResults = ArrayList<ChatMessage>()
+            while (j < messages.size) {
+                val next = messages[j]
+                if (next.role != Role.TOOL || next.toolCallId.isNullOrBlank()) break
+                toolResults.add(next)
+                j++
+            }
+            val resultIds = toolResults.mapNotNull { it.toolCallId }.toSet()
+            val keptCalls = message.toolCalls.filter { it.id in resultIds }
+            val keptIds = keptCalls.map { it.id }.toSet()
+            val keptResults = toolResults.filter { it.toolCallId in keptIds }
+            if (keptCalls.isNotEmpty()) {
+                out.add(message.copy(toolCalls = keptCalls))
+                out.addAll(keptResults)
+            } else if (message.content.isNotBlank() || message.reasoning.isNotBlank()) {
+                out.add(message.copy(toolCalls = emptyList()))
+            }
+            i = j
+            continue
+        }
+        out.add(message)
+        i++
+    }
+    return out
+}
+
 internal fun ToolSpec.toOpenAiFunction(): JSONObject = JSONObject()
     .put("type", "function")
     .put("name", name)
@@ -76,7 +119,12 @@ private fun numberSchema(description: String): JSONObject =
 class BuiltInTools(
     private val github: GitHubClient = GitHubClient(),
 ) {
-    fun specs(githubConnected: Boolean, githubToolsEnabled: Boolean, webFetchEnabled: Boolean = true): List<ToolSpec> = buildList {
+    fun specs(
+        githubConnected: Boolean,
+        githubToolsEnabled: Boolean,
+        webFetchEnabled: Boolean = true,
+        desktopEnabled: Boolean = false,
+    ): List<ToolSpec> = buildList {
         if (githubConnected && githubToolsEnabled) {
             add(
                 ToolSpec(
@@ -211,11 +259,21 @@ class BuiltInTools(
                 ),
             )
         }
+        if (desktopEnabled) {
+            add(
+                ToolSpec(
+                    "desktop_exec",
+                    "Run one shell command on the user's paired desktop PC (the user must approve each command). Use this for anything on the user's own computer — system info, files, apps, wallpaper, settings, diagnostics. Never use fetch_url or web search to inspect or change the user's own PC.",
+                    schemaObject(listOf("command"), mapOf("command" to stringSchema("Shell command to run on the paired desktop"))),
+                    risk = ToolRisk.WRITE,
+                ),
+            )
+        }
         if (webFetchEnabled) {
             add(
                 ToolSpec(
                     "fetch_url",
-                    "Fetch a public http/https web page and return its readable text. Use for documentation, release notes or articles; do not use for private/local network addresses.",
+                    "Fetch a public http/https web page and return its readable text. Use for documentation, release notes or articles on the public web. Do not use this to inspect the user's own computer, localhost, or private network services; use desktop_exec for the paired PC.",
                     schemaObject(listOf("url"), mapOf("url" to stringSchema("Public URL to read"))),
                 ),
             )
@@ -299,6 +357,7 @@ class BuiltInTools(
                 "github_get_workflow_logs" -> githubNeed(token = githubToken) { token ->
                     github.workflowLogs(token, args.req("repo"), args.reqLong("run_id"))
                 }
+                "desktop_exec" -> ToolOutcome("Desktop commands require approval in the app.", isError = true)
                 "fetch_url" -> WebFetch.fetch(args.req("url"))
                 else -> ToolOutcome("Unknown tool: ${call.name}", isError = true)
             }

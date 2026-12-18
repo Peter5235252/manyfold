@@ -42,11 +42,18 @@ object SystemPrompt {
             "(${timeOfDay(hour.hour)}; ${hour.zone.id}, $offset)."
     }
 
+    const val DESKTOP_NATIVE_TOOL_PROMPT =
+        "Desktop tool: use the `desktop_exec` tool with {\"command\": \"...\"} to run a shell command on the user's paired desktop. " +
+            "The user must approve each command in the app and the output is returned as the tool result. " +
+            "Use desktop_exec for anything on the user's own computer — system state, files, apps, wallpaper, settings and diagnostics. " +
+            "Never use fetch_url or web search to inspect or change the user's own PC. Do not write desktop-exec code blocks when the desktop_exec tool is available."
+
     fun build(
         now: ZonedDateTime = ZonedDateTime.now(),
         webSearchEnabled: Boolean,
         desktopEnabled: Boolean,
         desktopName: String? = null,
+        desktopNativeTool: Boolean = false,
     ): String = buildString {
         append(dateTimePrefix(now))
         append(" This hour-precise value comes from the device's system clock and is authoritative. ")
@@ -61,7 +68,7 @@ object SystemPrompt {
             if (!desktopName.isNullOrBlank()) {
                 append("\n\nA desktop named ").append(desktopName).append(" is paired with this app for shell commands.")
             }
-            append("\n\n").append(DESKTOP_TOOL_PROMPT)
+            append("\n\n").append(if (desktopNativeTool) DESKTOP_NATIVE_TOOL_PROMPT else DESKTOP_TOOL_PROMPT)
         }
     }
 }

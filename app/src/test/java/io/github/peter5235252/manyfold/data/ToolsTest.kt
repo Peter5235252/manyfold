@@ -26,6 +26,42 @@ class ToolsTest {
         val off = tools.specs(githubConnected = true, githubToolsEnabled = false).map { it.name }
         assertFalse("github_read_file" in off)
         assertTrue("fetch_url" in off)
+
+        val desktop = tools.specs(githubConnected = false, githubToolsEnabled = false, desktopEnabled = true)
+        val desktopTool = desktop.first { it.name == "desktop_exec" }
+        assertEquals(ToolRisk.WRITE, desktopTool.risk)
+        assertTrue(desktopTool.description.contains("Never use fetch_url"))
+    }
+
+    @Test
+    fun `sanitize tool history drops dangling calls and orphan results`() {
+        val dangling = listOf(
+            ChatMessage("1", Role.USER, "hi"),
+            ChatMessage(
+                "2",
+                Role.ASSISTANT,
+                "",
+                toolCalls = listOf(ToolCall("c1", "fetch_url", "{}")),
+            ),
+            ChatMessage("3", Role.USER, "next"),
+        )
+        assertEquals(listOf("1", "3"), sanitizeToolHistory(dangling).map { it.id })
+
+        val valid = listOf(
+            ChatMessage("1", Role.USER, "hi"),
+            ChatMessage(
+                "2",
+                Role.ASSISTANT,
+                "",
+                toolCalls = listOf(ToolCall("c1", "fetch_url", "{}")),
+            ),
+            ChatMessage("3", Role.TOOL, "result", toolCallId = "c1", toolName = "fetch_url"),
+            ChatMessage("4", Role.USER, "next"),
+        )
+        assertEquals(listOf("1", "2", "3", "4"), sanitizeToolHistory(valid).map { it.id })
+
+        val orphan = listOf(ChatMessage("1", Role.TOOL, "loose", toolCallId = "gone"), ChatMessage("2", Role.USER, "hi"))
+        assertEquals(listOf("2"), sanitizeToolHistory(orphan).map { it.id })
     }
 
     @Test

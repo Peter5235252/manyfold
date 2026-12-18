@@ -32,7 +32,11 @@ import io.github.peter5235252.manyfold.data.SearchSource
 import io.github.peter5235252.manyfold.data.SettingsStore
 import io.github.peter5235252.manyfold.data.SystemPrompt
 import io.github.peter5235252.manyfold.data.ToolCall
+import io.github.peter5235252.manyfold.data.ToolOutcome
 import io.github.peter5235252.manyfold.data.ToolSpec
+import io.github.peter5235252.manyfold.data.optText
+import io.github.peter5235252.manyfold.data.parseToolArguments
+import io.github.peter5235252.manyfold.data.sanitizeToolHistory
 import io.github.peter5235252.manyfold.data.provider.LocalEndpoint
 import io.github.peter5235252.manyfold.data.provider.ProviderEvent
 import io.github.peter5235252.manyfold.data.provider.ProviderException
@@ -67,7 +71,12 @@ data class PendingCommand(
     val state: CommandState = CommandState.PENDING,
     val exitCode: Int? = null,
     val error: String? = null,
-)
+    /** Set for provider-native desktop_exec tool calls. */
+    val toolCallId: String? = null,
+    val toolName: String? = null,
+) {
+    val isNativeTool: Boolean get() = !toolCallId.isNullOrBlank()
+}
 
 @Immutable
 data class ChatUiState(
@@ -527,8 +536,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 banner = if (failedWithNoText) null else finalError
             }
             val completedToolCalls = toolCalls.values.toList()
+            val overBudget = depth > MAX_TOOL_ITERATIONS
             val willContinueWithTools = !cancelled && finalError == null &&
-                completedToolCalls.isNotEmpty() && depth < MAX_TOOL_ITERATIONS
+                completedToolCalls.isNotEmpty() && !overBudget
             finishAssistantMessage(
                 conversationId = conversationId,
                 assistantId = assistantId,
@@ -541,17 +551,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     completedToolCalls.isEmpty(),
                 searchQueries = searchQueries.toList(),
                 searchSources = searchSources.values.toList(),
-                toolCalls = completedToolCalls,
+                toolCalls = if (overBudget) emptyList() else completedToolCalls,
                 keepStreaming = willContinueWithTools,
             )
             if (streamJob === thisJob && !willContinueWithTools) streamingText.reset()
         }
-        if (!cancelled && failure == null && toolCalls.isNotEmpty() && depth < MAX_TOOL_ITERATIONS) {
+        if (!cancelled && failure == null && toolCalls.isNotEmpty() && depth <= MAX_TOOL_ITERATIONS) {
             continueWithToolCalls(
                 conversationId = conversationId,
                 model = model,
                 calls = toolCalls.values.toList(),
                 depth = depth,
+                exhausted = depth == MAX_TOOL_ITERATIONS,
             )
         }
     }
@@ -561,27 +572,95 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         model: ModelSpec,
         calls: List<ToolCall>,
         depth: Int,
+        exhausted: Boolean,
     ) {
         val token = withContext(Dispatchers.IO) { settings.githubToken() }
-        val resultMessages = ArrayList<ChatMessage>(calls.size)
-        val now = System.currentTimeMillis()
-        calls.forEachIndexed { index, call ->
-            val outcome = withContext(Dispatchers.IO) { builtInTools.execute(call, token) }
-            resultMessages.add(
-                ChatMessage(
-                    id = UUID.randomUUID().toString(),
-                    role = Role.TOOL,
-                    content = outcome.content,
-                    modelId = model.id,
-                    createdAt = now + index,
-                    isError = outcome.isError,
-                    toolName = call.name,
-                    toolCallId = call.id,
-                ),
-            )
-        }
         val state = _ui.value
         val conversation = state.conversations.firstOrNull { it.id == conversationId } ?: return
+        val sourceAssistantId = conversation.messages.lastOrNull { message ->
+            message.role == Role.ASSISTANT && message.toolCalls.any { call -> calls.any { it.id == call.id } }
+        }?.id ?: conversation.messages.lastOrNull()?.id.orEmpty()
+        val now = System.currentTimeMillis()
+        val resultMessages = ArrayList<ChatMessage>(calls.size)
+        val pendingNew = ArrayList<PendingCommand>()
+
+        fun toolMessage(call: ToolCall, content: String, isError: Boolean, exitCode: Int? = null) = ChatMessage(
+            id = UUID.randomUUID().toString(),
+            role = Role.TOOL,
+            content = content,
+            modelId = model.id,
+            createdAt = now + resultMessages.size,
+            isError = isError,
+            toolName = call.name,
+            toolCallId = call.id,
+            exitCode = exitCode,
+        )
+
+        calls.forEach { call ->
+            if (exhausted) {
+                resultMessages.add(
+                    toolMessage(
+                        call,
+                        "Tool call limit reached; this tool was not executed. Answer the user with the information you already have.",
+                        isError = true,
+                    ),
+                )
+                return@forEach
+            }
+            if (call.name == "desktop_exec") {
+                val args = parseToolArguments(call.arguments)
+                val rawCommand = args.optText("command").trim()
+                val command = if (rawCommand.startsWith("$ ")) rawCommand.removePrefix("$ ").trim() else rawCommand
+                val desktopReady = state.desktopToolsEnabled && state.desktopName != null
+                when {
+                    !desktopReady -> resultMessages.add(
+                        toolMessage(
+                            call,
+                            "Desktop shell commands are not available (desktop is not paired or Shell commands is off).",
+                            isError = true,
+                        ),
+                    )
+                    command.isBlank() || command.length > MAX_COMMAND_CHARS -> resultMessages.add(
+                        toolMessage(call, "Invalid desktop command.", isError = true),
+                    )
+                    else -> pendingNew.add(
+                        PendingCommand(
+                            id = UUID.randomUUID().toString(),
+                            conversationId = conversationId,
+                            messageId = sourceAssistantId,
+                            command = command,
+                            toolCallId = call.id,
+                            toolName = call.name,
+                        ),
+                    )
+                }
+                return@forEach
+            }
+            val outcome = withContext(Dispatchers.IO) { builtInTools.execute(call, token) }
+            resultMessages.add(toolMessage(call, outcome.content, outcome.isError))
+        }
+
+        if (pendingNew.isNotEmpty()) {
+            val updatedConversation = conversation.copy(
+                modelId = model.id,
+                messages = conversation.messages + resultMessages,
+                updatedAt = now,
+            )
+            val updatedConversations = state.conversations.map {
+                if (it.id == conversationId) updatedConversation else it
+            }
+            _ui.update {
+                it.copy(
+                    conversations = updatedConversations,
+                    pendingCommands = (it.pendingCommands + pendingNew).takeLast(30),
+                    isStreaming = false,
+                    banner = null,
+                )
+            }
+            persistAsync()
+            return
+        }
+
         val assistantId = UUID.randomUUID().toString()
         val placeholder = ChatMessage(
             id = assistantId,
@@ -601,7 +680,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val requestMessages = trimForRequest(updatedConversation.messages.dropLast(1))
         val systemPrompt = systemPromptFor(model)
         val webSearchActive = state.webSearchEnabled && webSearchSupported(model)
-        val tools = toolSpecsFor()
+        val tools = if (exhausted) emptyList() else toolSpecsFor()
         _ui.update {
             it.copy(
                 conversations = updatedConversations,
@@ -726,18 +805,106 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 updateCommand(commandId) {
                     it.copy(state = CommandState.DONE, exitCode = exec.exitCode, error = null)
                 }
-                startToolContinuation(command, exec)
+                if (command.isNativeTool) {
+                    finishNativeCommand(command, ToolOutcome(exec.output, isError = false), exec.exitCode)
+                } else {
+                    startToolContinuation(command, exec)
+                }
             }
         }
     }
 
     fun cancelCommand(commandId: String) {
-        updateCommand(commandId) {
-            if (it.state == CommandState.PENDING || it.state == CommandState.FAILED) {
-                it.copy(state = CommandState.CANCELLED)
-            } else {
-                it
+        val command = _ui.value.pendingCommands.firstOrNull { it.id == commandId } ?: return
+        if (command.state != CommandState.PENDING && command.state != CommandState.FAILED) return
+        updateCommand(commandId) { it.copy(state = CommandState.CANCELLED) }
+        if (command.isNativeTool) {
+            finishNativeCommand(
+                command,
+                ToolOutcome("User cancelled the desktop command before it ran.", isError = true),
+                exitCode = null,
+            )
+        }
+    }
+
+    /**
+     * Appends the tool result for an approved/cancelled native desktop_exec
+     * call. Continues the model turn only once every native command in the
+     * conversation has been resolved, keeping provider tool-call history valid.
+     */
+    private fun finishNativeCommand(command: PendingCommand, outcome: ToolOutcome, exitCode: Int?) {
+        val state = _ui.value
+        val conversation = state.conversations.firstOrNull { it.id == command.conversationId } ?: return
+        val model = state.selectedModel
+        val now = System.currentTimeMillis()
+        val toolMessage = ChatMessage(
+            id = UUID.randomUUID().toString(),
+            role = Role.TOOL,
+            content = outcome.content,
+            modelId = model.id,
+            createdAt = now,
+            isError = outcome.isError,
+            toolName = command.toolName ?: "desktop_exec",
+            toolCallId = command.toolCallId,
+            exitCode = exitCode,
+        )
+        val otherPending = state.pendingCommands.any {
+            it.id != command.id && it.conversationId == command.conversationId && it.isNativeTool &&
+                (it.state == CommandState.PENDING || it.state == CommandState.RUNNING || it.state == CommandState.FAILED)
+        }
+        if (otherPending) {
+            val updatedConversation = conversation.copy(
+                messages = conversation.messages + toolMessage,
+                updatedAt = now,
+            )
+            _ui.update { ui ->
+                ui.copy(
+                    conversations = ui.conversations.map { if (it.id == conversation.id) updatedConversation else it },
+                )
             }
+            persistAsync()
+            return
+        }
+        val assistantId = UUID.randomUUID().toString()
+        val placeholder = ChatMessage(
+            id = assistantId,
+            role = Role.ASSISTANT,
+            content = "",
+            modelId = model.id,
+            createdAt = now + 1,
+        )
+        val updatedConversation = conversation.copy(
+            modelId = model.id,
+            messages = conversation.messages + toolMessage + placeholder,
+            updatedAt = now,
+        )
+        val updatedConversations = state.conversations.map {
+            if (it.id == conversation.id) updatedConversation else it
+        }
+        val requestMessages = trimForRequest(updatedConversation.messages.dropLast(1))
+        val systemPrompt = systemPromptFor(model)
+        val webSearchActive = state.webSearchEnabled && webSearchSupported(model)
+        val tools = toolSpecsFor()
+        _ui.update {
+            it.copy(
+                conversations = updatedConversations,
+                isStreaming = true,
+                banner = null,
+            )
+        }
+        persistAsync()
+        streamingText.reset()
+        streamJob?.cancel()
+        streamJob = viewModelScope.launch {
+            runGeneration(
+                conversationId = conversation.id,
+                assistantId = assistantId,
+                model = model,
+                messages = requestMessages,
+                systemPrompt = systemPrompt,
+                webSearchEnabled = webSearchActive,
+                tools = tools,
+            )
         }
     }
 
@@ -834,11 +1001,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun systemPromptFor(model: ModelSpec): String {
         val state = _ui.value
+        val desktopEnabled = state.desktopToolsEnabled && state.desktopName != null
         return SystemPrompt.build(
             now = ZonedDateTime.now(),
             webSearchEnabled = state.webSearchEnabled && webSearchSupported(model),
-            desktopEnabled = state.desktopToolsEnabled && state.desktopName != null,
+            desktopEnabled = desktopEnabled,
             desktopName = state.desktopName,
+            desktopNativeTool = desktopEnabled && state.toolsEnabled,
         )
     }
 
@@ -1249,6 +1418,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             githubConnected = state.githubConnected,
             githubToolsEnabled = state.githubToolsEnabled,
             webFetchEnabled = true,
+            desktopEnabled = state.desktopToolsEnabled && state.desktopName != null,
         )
     }
 
@@ -1469,7 +1639,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun trimForRequest(messages: List<ChatMessage>): List<ChatMessage> {
-        val recent = messages.takeLast(MAX_CONTEXT_MESSAGES)
+        val recent = sanitizeToolHistory(messages).takeLast(MAX_CONTEXT_MESSAGES)
         val kept = ArrayDeque<ChatMessage>()
         var chars = 0
         for (message in recent.asReversed()) {

@@ -393,7 +393,7 @@ private fun ReasoningBlock(reasoning: String) {
 
 @Composable
 private fun ToolResultCard(message: ChatMessage) {
-    if (message.toolName == "desktop-exec" || message.exitCode != null) {
+    if (message.toolName?.startsWith("desktop") == true || message.exitCode != null) {
         DesktopToolResultCard(message)
     } else {
         ProviderToolResultCard(message)
@@ -459,7 +459,7 @@ private fun DesktopToolResultCard(message: ChatMessage) {
             TerminalBadge(size = 22.dp)
             Spacer(Modifier.width(7.dp))
             Text(
-                text = "Desktop · exit ${message.exitCode ?: "?"}",
+                text = if (message.exitCode == null) "Desktop · not run" else "Desktop · exit ${message.exitCode}",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.SemiBold,

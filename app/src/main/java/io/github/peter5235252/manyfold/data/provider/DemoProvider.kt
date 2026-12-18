@@ -15,7 +15,8 @@ import kotlinx.coroutines.flow.flow
 class DemoProvider : ChatProvider {
 
     override fun stream(request: ProviderRequest): Flow<ProviderEvent> = flow {
-        val desktopMode = request.systemPrompt?.contains("desktop-exec") == true
+        val desktopMode = request.systemPrompt?.contains("desktop-exec") == true ||
+            request.systemPrompt?.contains("desktop_exec") == true
         if (request.webSearchEnabled) emitSimulatedSearch { emit(it) }
 
         if (desktopMode) {

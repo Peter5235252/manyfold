@@ -14,14 +14,14 @@
 
 Android Studio / emulator were not used; all numbers are from the physical device over ADB.
 
-## Budgets and current measurements (v0.2.0 + Markdown + web search + visual polish, R8 release)
+## Budgets and current measurements (v0.2.0 + attachments + GitHub + model tools, R8 release)
 
 | Metric | Budget | Measured |
 |---|---|---|
-| Release APK download size | ≤ 5 MB | **2.51 MB** unsigned (2,512,521 bytes); **2.55 MB** locally signed test APK |
-| Cold start (`am start -W` TotalTime) | ≤ 2.0 s | **1.58–1.60 s** steady on final build (1,579–1,597 ms); earlier passes 1.50–1.55 s; first launches after reinstall/clear up to 1.66–1.77 s |
+| Release APK download size | ≤ 5 MB | **2.58 MB** unsigned (2,578,181 bytes); **2.61 MB** locally signed test APK |
+| Cold start (`am start -W` TotalTime) | ≤ 2.0 s | **1.64–1.70 s** steady on this feature build (1,640–1,699 ms); earlier passes 1.50–1.60 s |
 | Hot launch | ≤ 200 ms | **~0.10 s** (100–103 ms) |
-| Total PSS after launch | ≤ 64 MB | **~46–51 MB** depending on runtime/Graphic buffers (final home: 50.9 MB; earlier clean start 34.5–46.3 MB) |
+| Total PSS after launch | ≤ 64 MB | **~52–57 MB** on this feature build (56.8 MB with restored chats and graphics buffers); earlier clean start 34.5–50.9 MB |
 | Total PSS after one chat | ≤ 64 MB | **48–50 MB** (50.0 MB after demo chat; 48.4 MB with rendered DeepSeek Markdown/search) |
 | RSS after launch / after demo chat | informational | **118–131 MB / 142.5 MB** (includes shared pages + graphics reservations) |
 | Java Heap attribution | < 50% of 192 MB growth limit | ~3.7–5.1 MB in `dumpsys meminfo` |
@@ -47,8 +47,10 @@ Android Studio / emulator were not used; all numbers are from the physical devic
 8. **Lazy I/O.** Conversations load on IO; Keystore readiness uses non-decrypting `contains()`; OkHttp and provider instances initialize on first send; provider secrets and desktop pairing decrypt on IO.
 9. **No dynamic color, blur, gradients or wallpaper extraction.** Fixed light/dark palettes.
 10. **Terse UI.** The minimal UI removes dozens of text nodes from the picker/settings; the model picker now composes 2-line rows, and the home screen has three short suggestion rows instead of four verbose ones.
-12. **Static visual richness.** Gradients (brand mark, user bubble, send button, empty-state glow) are drawn by Compose without blur, large bitmaps or animations; provider/web/terminal badges are vector/Canvas tiles. Source cards collapse to the top 4 with a Show all toggle, so a 13-source search reply adds only four compact rows and avoids unnecessary layout work.
-11. **Markdown only at settle.** Block parsing, inline `AnnotatedString` building, table sizing and code tokenization run once when a stream finishes, not on each 50 ms delta. Parsed blocks live in `remember(message.content)`; table cell strings and highlighted code are remembered. Streaming still renders one plain `Text`. The Markdown engine is pure Kotlin with no new dependencies (APK grew ~35 KB).
+11. **Markdown only at settle.** Block parsing, inline `AnnotatedString` building, table sizing and code tokenization run once when a stream finishes, not on each 50 ms delta. Parsed blocks live in `remember(message.content)`; table cell strings and highlighted code are remembered. Streaming still renders one plain `Text`. The Markdown engine is pure Kotlin with no new dependencies.
+12. **Static visual richness.** Gradients (brand mark, user bubble, send button, empty-state glow) are drawn by Compose without blur, large bitmaps or animations; provider/GitHub/web/terminal badges are vector/Canvas tiles. Source cards collapse to the top 4 with a Show all toggle; GitHub lists cap fetched items (50 repos, 30 issues/PRs, 12 shown per section).
+13. **Attachments stay bounded.** Image decode uses `inSampleSize`, re-encodes to JPEG (metadata stripped), and caps at 1568 px / 4 MB. Requests keep full attachments only on the two newest user turns (≤12 MB); older turns become text markers. Office/text extraction is capped at 60k chars. PDF previews are small JPEGs rendered once.
+14. **Read-only tool loop is bounded.** At most 4 automatic tool rounds per user message; tool results are truncated (GitHub text 60k/logs 24k, web pages 14k), and network/disk work runs on IO. New UI uses static Canvas glyphs/badges and no new dependencies; APK remains ~2.6 MB.
 
 ## Measurement commands
 
@@ -75,18 +77,20 @@ Cold starts used 1 s sleeps between force-stop and start, screen awake, dark mod
 
 ## Measurements
 
-v0.2.0 + web search + visual polish (final build) on Redmi 9AT:
+v0.2.0 + attachments + GitHub + provider-native tools (final build) on Redmi 9AT:
 
 | Test | Result |
 |---|---:|
-| APK unsigned (`app-release-unsigned.apk`) | 2,512,521 bytes (2.51 MB) |
-| APK test-signed | 2,549,388 bytes |
-| Cold start steady-state (3 runs) | 1,583 / 1,579 / 1,597 ms |
-| Cold start after install | 1,606–1,780 ms (varies with dexopt/profile) |
+| APK unsigned (`app-release-unsigned.apk`) | 2,578,181 bytes (2.58 MB) |
+| APK test-signed | 2,614,924 bytes |
+| Cold start steady-state (3 runs) | 1,691 / 1,699 / 1,640 ms |
+| Cold start after install | 1,605–1,674 ms |
 | Hot launch | ~100 ms |
-| PSS at home after cold restart | 50.9 MB |
+| PSS at home with restored chats | 56.8 MB (56,849 KB) |
 | PSS with rendered DeepSeek web-search reply | 48.4 MB (measured on the previous polish build) |
-| Android unit tests | 67 passing |
+| Android unit tests | 86 passing |
+
+Live on-device verification for this build: GitHub token connect/repo browse/repo context attach; DeepSeek provider-native `github_read_file` and `fetch_url` tool calls + results; text, `.docx`, image and PDF attachment understanding; non-condescending style checks. Test chats/attachments/GitHub token were removed and the original chat history restored afterward.
 
 Earlier Markdown-only pass: APK 2.50 MB unsigned / 2.53 MB signed; cold start 1,533–1,550 ms; PSS 48.4 MB with rendered Markdown chat.
 

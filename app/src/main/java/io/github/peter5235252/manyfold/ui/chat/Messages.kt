@@ -46,17 +46,23 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.peter5235252.manyfold.data.Attachment
+import io.github.peter5235252.manyfold.data.AttachmentKind
 import io.github.peter5235252.manyfold.data.ChatMessage
 import io.github.peter5235252.manyfold.data.ModelCatalog
 import io.github.peter5235252.manyfold.data.ProviderId
 import io.github.peter5235252.manyfold.data.Role
+import io.github.peter5235252.manyfold.data.ToolCall
 import io.github.peter5235252.manyfold.ui.CommandState
 import io.github.peter5235252.manyfold.ui.PendingCommand
 import io.github.peter5235252.manyfold.ui.StreamingTextState
+import io.github.peter5235252.manyfold.ui.components.GitHubBadge
 import io.github.peter5235252.manyfold.ui.components.ProviderBadge
 import io.github.peter5235252.manyfold.ui.components.TerminalBadge
+import io.github.peter5235252.manyfold.ui.components.WebBadge
 
 @Composable
 fun MessageList(
@@ -113,7 +119,7 @@ private fun MessageItem(
     onCancelCommand: (String) -> Unit,
 ) {
     when (message.role) {
-        Role.USER -> UserMessage(message.content)
+        Role.USER -> UserMessage(message)
         Role.TOOL -> ToolResultCard(message)
         Role.ASSISTANT -> AssistantMessage(
             message = message,
@@ -127,7 +133,8 @@ private fun MessageItem(
 }
 
 @Composable
-private fun UserMessage(text: String) {
+private fun UserMessage(message: ChatMessage) {
+    val text = message.content
     val density = LocalDensity.current
     val containerWidthPx = LocalWindowInfo.current.containerSize.width
     val maxBubbleWidth = with(density) { (containerWidthPx * 0.84f).toDp() }
@@ -136,21 +143,84 @@ private fun UserMessage(text: String) {
     val gradient = remember(scheme.primary, scheme.tertiary) {
         Brush.linearGradient(listOf(scheme.primary, lerp(scheme.primary, scheme.tertiary, 0.32f)))
     }
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
+        horizontalAlignment = Alignment.End,
     ) {
-        Box(
-            modifier = Modifier
-                .widthIn(max = maxBubbleWidth)
-                .clip(shape)
-                .background(gradient),
+        if (message.attachments.isNotEmpty()) {
+            Column(
+                modifier = Modifier.padding(bottom = 6.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                message.attachments.forEach { attachment ->
+                    UserAttachmentChip(attachment)
+                }
+            }
+        }
+        if (text.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = maxBubbleWidth)
+                    .clip(shape)
+                    .background(gradient),
+            ) {
+                Text(
+                    text = text,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 22.sp),
+                    color = scheme.onPrimary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserAttachmentChip(attachment: Attachment) {
+    val scheme = MaterialTheme.colorScheme
+    val label = when (attachment.kind) {
+        AttachmentKind.IMAGE -> "IMG"
+        AttachmentKind.PDF -> "PDF"
+        AttachmentKind.OFFICE -> "DOC"
+        AttachmentKind.TEXT -> "TXT"
+        AttachmentKind.GITHUB -> "GH"
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = scheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.8f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (attachment.kind == AttachmentKind.GITHUB) {
+                GitHubBadge(size = 22.dp)
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .background(scheme.tertiary.copy(alpha = 0.16f), RoundedCornerShape(6.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.tertiary,
+                        fontSize = 7.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Spacer(Modifier.width(7.dp))
             Text(
-                text = text,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 22.sp),
-                color = scheme.onPrimary,
+                text = attachment.name,
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 220.dp),
             )
         }
     }
@@ -202,6 +272,9 @@ private fun AssistantMessage(
             }
             if (message.reasoning.isNotBlank()) {
                 ReasoningBlock(message.reasoning)
+            }
+            if (message.toolCalls.isNotEmpty()) {
+                ToolCallActivityCard(message.toolCalls)
             }
             if (message.content.isNotBlank()) {
                 val blocks = remember(message.content) { parseContentBlocks(message.content) }
@@ -320,6 +393,60 @@ private fun ReasoningBlock(reasoning: String) {
 
 @Composable
 private fun ToolResultCard(message: ChatMessage) {
+    if (message.toolName == "desktop-exec" || message.exitCode != null) {
+        DesktopToolResultCard(message)
+    } else {
+        ProviderToolResultCard(message)
+    }
+}
+
+@Composable
+private fun ToolCallActivityCard(calls: List<ToolCall>) {
+    val scheme = MaterialTheme.colorScheme
+    val isGithub = calls.any { it.name.startsWith("github_") }
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        color = scheme.surfaceContainerLow,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.75f)),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isGithub) GitHubBadge(size = 20.dp) else WebBadge(size = 20.dp)
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = if (isGithub) "GitHub tool call" else "Tool call",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            calls.forEach { call ->
+                Spacer(Modifier.size(5.dp))
+                Text(
+                    text = call.name,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = scheme.primary,
+                )
+                val args = remember(call.arguments) {
+                    call.arguments.replace(Regex("\\s+"), " ").take(220)
+                }
+                if (args.isNotBlank() && args != "{}") {
+                    Text(
+                        text = args,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopToolResultCard(message: ChatMessage) {
     val preview = remember(message.content) {
         val text = message.content.trimEnd()
         if (text.length <= MAX_TOOL_PREVIEW_CHARS) text else text.take(MAX_TOOL_PREVIEW_CHARS) + "\n…"
@@ -357,6 +484,64 @@ private fun ToolResultCard(message: ChatMessage) {
                         lineHeight = 19.sp,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProviderToolResultCard(message: ChatMessage) {
+    val scheme = MaterialTheme.colorScheme
+    val tool = message.toolName.orEmpty()
+    val isGithub = tool.startsWith("github_")
+    val isWeb = tool == "fetch_url"
+    val preview = remember(message.content) {
+        val text = message.content.trimEnd()
+        if (text.length <= MAX_TOOL_PREVIEW_CHARS) text else text.take(MAX_TOOL_PREVIEW_CHARS) + "\n…"
+    }
+    val label = when {
+        isGithub -> "GitHub · " + tool.removePrefix("github_").replace('_', ' ')
+        isWeb -> "Web · fetch_url"
+        else -> tool.ifBlank { "Tool" }
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(start = 0.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (isGithub) GitHubBadge(size = 22.dp) else WebBadge(size = 22.dp)
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (message.isError) scheme.error else scheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = if (message.isError) scheme.errorContainer.copy(alpha = 0.55f) else scheme.surfaceContainerHighest,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.6f)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(12.dp),
+            ) {
+                Text(
+                    text = preview.ifBlank { "(empty result)" },
+                    style = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                    ),
+                    color = if (message.isError) scheme.onErrorContainer else scheme.onSurface,
                     softWrap = false,
                 )
             }

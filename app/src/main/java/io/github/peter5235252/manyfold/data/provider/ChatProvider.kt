@@ -3,6 +3,8 @@ package io.github.peter5235252.manyfold.data.provider
 import io.github.peter5235252.manyfold.data.ChatMessage
 import io.github.peter5235252.manyfold.data.ModelSpec
 import io.github.peter5235252.manyfold.data.SearchSource
+import io.github.peter5235252.manyfold.data.ToolCall
+import io.github.peter5235252.manyfold.data.ToolSpec
 import io.github.peter5235252.manyfold.data.optText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,6 +31,8 @@ data class ProviderRequest(
     val systemPrompt: String? = null,
     /** Whether provider-native web search should be enabled for this request. */
     val webSearchEnabled: Boolean = false,
+    /** Client-side tools exposed to the model via provider-native function calling. */
+    val tools: List<ToolSpec> = emptyList(),
 )
 
 sealed interface ProviderEvent {
@@ -40,6 +44,8 @@ sealed interface ProviderEvent {
         val sources: List<SearchSource> = emptyList(),
         val active: Boolean = false,
     ) : ProviderEvent
+    /** A complete provider-native client tool call requested by the model. */
+    data class ToolCallRequested(val call: ToolCall) : ProviderEvent
     data object Done : ProviderEvent
 }
 

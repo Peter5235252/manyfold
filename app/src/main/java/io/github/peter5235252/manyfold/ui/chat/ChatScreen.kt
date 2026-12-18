@@ -1,9 +1,13 @@
 package io.github.peter5235252.manyfold.ui.chat
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +39,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,10 +67,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.peter5235252.manyfold.data.Attachment
+import io.github.peter5235252.manyfold.data.AttachmentKind
 import io.github.peter5235252.manyfold.data.ModelSpec
 import io.github.peter5235252.manyfold.ui.ChatUiState
 import io.github.peter5235252.manyfold.ui.StreamingTextState
 import io.github.peter5235252.manyfold.ui.components.BrandMark
+import io.github.peter5235252.manyfold.ui.components.GitHubBadge
+import io.github.peter5235252.manyfold.ui.components.PaperclipGlyph
 import io.github.peter5235252.manyfold.ui.components.ProviderBadge
 import io.github.peter5235252.manyfold.ui.setupHint
 
@@ -89,7 +98,12 @@ fun ChatScreen(
     onDismissBanner: () -> Unit,
     onApproveCommand: (String) -> Unit,
     onCancelCommand: (String) -> Unit,
+    onAttachFiles: (List<Uri>) -> Unit,
+    onRemoveAttachment: (String) -> Unit,
 ) {
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) onAttachFiles(uris)
+    }
     val conversation = state.activeConversation
     val messages = conversation?.messages.orEmpty()
     val listState = rememberLazyListState()
@@ -163,6 +177,10 @@ fun ChatScreen(
             onSend = onSend,
             onStop = onStop,
             isStreaming = state.isStreaming,
+            attachments = state.pendingAttachments,
+            attachmentBusy = state.attachmentBusy,
+            onPickFiles = { filePicker.launch(arrayOf("*/*")) },
+            onRemoveAttachment = onRemoveAttachment,
         )
     }
 }
@@ -359,8 +377,12 @@ private fun Composer(
     onSend: () -> Unit,
     onStop: () -> Unit,
     isStreaming: Boolean,
+    attachments: List<Attachment>,
+    attachmentBusy: Boolean,
+    onPickFiles: () -> Unit,
+    onRemoveAttachment: (String) -> Unit,
 ) {
-    val canSend = value.isNotBlank() && !isStreaming
+    val canSend = (value.isNotBlank() || attachments.isNotEmpty()) && !isStreaming && !attachmentBusy
     val scheme = MaterialTheme.colorScheme
     val sendGradient = remember(scheme.primary, scheme.tertiary) {
         Brush.linearGradient(listOf(scheme.primary, lerp(scheme.primary, scheme.tertiary, 0.36f)))
@@ -371,70 +393,184 @@ private fun Composer(
         color = scheme.surfaceContainerLow,
         border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.95f)),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier.weight(1f).padding(vertical = 12.dp),
-                enabled = true,
-                textStyle = TextStyle(
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 16.sp,
-                    lineHeight = 22.sp,
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                maxLines = 6,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = ImeAction.Send,
-                ),
-                keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
-                decorationBox = { innerTextField ->
-                    Box {
-                        if (value.isEmpty()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (attachments.isNotEmpty() || attachmentBusy) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(start = 12.dp, end = 12.dp, top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    attachments.forEach { attachment ->
+                        AttachmentChip(attachment = attachment, onRemove = { onRemoveAttachment(attachment.id) })
+                    }
+                    if (attachmentBusy) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(13.dp),
+                                strokeWidth = 1.6.dp,
+                                color = scheme.primary,
+                            )
+                            Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Message…",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                fontSize = 16.sp,
-                                lineHeight = 22.sp,
+                                text = "Processing…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
                             )
                         }
-                        innerTextField()
                     }
-                },
-            )
-            Spacer(Modifier.width(6.dp))
-            val buttonBrush = when {
-                canSend -> sendGradient
-                isStreaming -> SolidColor(scheme.surfaceContainerHighest)
-                else -> SolidColor(scheme.surfaceContainerHighest)
+                }
             }
-            val iconColor = when {
-                isStreaming -> scheme.onSurface
-                canSend -> scheme.onPrimary
-                else -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
-            }
-            Box(
-                modifier = Modifier
-                    .padding(bottom = 5.dp)
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(brush = buttonBrush, shape = CircleShape)
-                    .clickable(enabled = isStreaming || canSend) {
-                        if (isStreaming) onStop() else onSend()
-                    },
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.Bottom,
             ) {
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 5.dp)
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = !attachmentBusy && !isStreaming, onClick = onPickFiles),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PaperclipGlyph(
+                        modifier = Modifier.size(21.dp),
+                        color = if (!attachmentBusy && !isStreaming) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+                    enabled = true,
+                    textStyle = TextStyle(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    maxLines = 6,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Send,
+                    ),
+                    keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+                    decorationBox = { innerTextField ->
+                        Box {
+                            if (value.isEmpty()) {
+                                Text(
+                                    text = if (attachments.isEmpty()) "Message…" else "Add a note…",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    fontSize = 16.sp,
+                                    lineHeight = 22.sp,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+                Spacer(Modifier.width(6.dp))
+                val buttonBrush = when {
+                    canSend -> sendGradient
+                    isStreaming -> SolidColor(scheme.surfaceContainerHighest)
+                    else -> SolidColor(scheme.surfaceContainerHighest)
+                }
+                val iconColor = when {
+                    isStreaming -> scheme.onSurface
+                    canSend -> scheme.onPrimary
+                    else -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
+                }
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 5.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(brush = buttonBrush, shape = CircleShape)
+                        .clickable(enabled = isStreaming || canSend) {
+                            if (isStreaming) onStop() else onSend()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isStreaming) Icons.Filled.Close else Icons.AutoMirrored.Filled.Send,
+                        contentDescription = if (isStreaming) "Stop" else "Send",
+                        tint = iconColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentChip(attachment: Attachment, onRemove: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val (label, tint) = when (attachment.kind) {
+        AttachmentKind.IMAGE -> "IMG" to scheme.tertiary
+        AttachmentKind.PDF -> "PDF" to scheme.secondary
+        AttachmentKind.OFFICE -> "DOC" to scheme.primary
+        AttachmentKind.TEXT -> "TXT" to scheme.onSurfaceVariant
+        AttachmentKind.GITHUB -> "GH" to scheme.tertiary
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = scheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.75f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 6.dp, end = 3.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (attachment.kind == AttachmentKind.GITHUB) {
+                GitHubBadge(size = 24.dp)
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .background(tint.copy(alpha = 0.16f), RoundedCornerShape(7.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tint,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+            Column(modifier = Modifier.width(132.dp)) {
+                Text(
+                    text = attachment.name,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = formatBytes(attachment.sizeBytes),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
                 Icon(
-                    imageVector = if (isStreaming) Icons.Filled.Close else Icons.AutoMirrored.Filled.Send,
-                    contentDescription = if (isStreaming) "Stop" else "Send",
-                    tint = iconColor,
-                    modifier = Modifier.size(20.dp),
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Remove attachment",
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
                 )
             }
         }
     }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1_048_576 -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1_048_576.0)
+    bytes >= 1024 -> "${bytes / 1024} KB"
+    else -> "$bytes B"
 }

@@ -11,6 +11,30 @@ data class SearchSource(
     val snippet: String = "",
 )
 
+enum class AttachmentKind { IMAGE, PDF, OFFICE, TEXT, GITHUB }
+
+@Immutable
+data class Attachment(
+    val id: String,
+    val name: String,
+    val mime: String,
+    val sizeBytes: Long,
+    val kind: AttachmentKind,
+    /** App-private copy or extracted-text file used when building requests. */
+    val localPath: String,
+    /** Optional small preview image (PDF first page). */
+    val previewPath: String? = null,
+    val pageCount: Int? = null,
+)
+
+@Immutable
+data class ToolCall(
+    val id: String,
+    val name: String,
+    /** JSON object string of the model-supplied arguments. */
+    val arguments: String,
+)
+
 @Immutable
 data class ChatMessage(
     val id: String,
@@ -22,8 +46,14 @@ data class ChatMessage(
     val isError: Boolean = false,
     /** For Role.TOOL: the name of the tool that produced this message. */
     val toolName: String? = null,
-    /** For Role.TOOL: process exit code, if applicable. */
+    /** For Role.TOOL: process exit code, if applicable (desktop shell). */
     val exitCode: Int? = null,
+    /** For Role.TOOL: the provider tool-call id this result belongs to. */
+    val toolCallId: String? = null,
+    /** Client tool calls requested by an assistant turn. */
+    val toolCalls: List<ToolCall> = emptyList(),
+    /** User attachments included with this message. */
+    val attachments: List<Attachment> = emptyList(),
     /** Server-side web-search queries used while producing this reply. */
     val searchQueries: List<String> = emptyList(),
     /** Web sources collected from search results and citations. */

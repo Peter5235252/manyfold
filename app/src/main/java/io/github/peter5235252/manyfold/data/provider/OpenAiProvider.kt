@@ -1,9 +1,13 @@
 package io.github.peter5235252.manyfold.data.provider
 
+import io.github.peter5235252.manyfold.data.AttachmentKind
 import io.github.peter5235252.manyfold.data.Role
 import io.github.peter5235252.manyfold.data.SearchSource
+import io.github.peter5235252.manyfold.data.ToolCall
 import io.github.peter5235252.manyfold.data.optText
+import io.github.peter5235252.manyfold.data.toOpenAiFunction
 import io.github.peter5235252.manyfold.data.providerContent
+import java.util.Base64
 import kotlinx.coroutines.flow.Flow
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -14,9 +18,12 @@ import org.json.JSONObject
 /** OpenAI Responses API adapter (API-key mode). */
 class OpenAiProvider(private val client: OkHttpClient) : ChatProvider {
 
+    private val emittedToolCallIds = mutableSetOf<String>()
+
     override fun stream(request: ProviderRequest): Flow<ProviderEvent> {
         val key = request.apiKey?.takeIf { it.isNotBlank() }
             ?: throw ProviderException("OpenAI API key is missing. Add it in Settings.")
+        emittedToolCallIds.clear()
         val httpRequest = Request.Builder()
             .url(ENDPOINT)
             .header("Authorization", "Bearer $key")
@@ -29,33 +36,86 @@ class OpenAiProvider(private val client: OkHttpClient) : ChatProvider {
     internal fun buildRequestBody(request: ProviderRequest): JSONObject {
         val input = JSONArray()
         request.messages.forEach { message ->
-            val content = message.providerContent()
-            if (content.isBlank()) return@forEach
-            input.put(
-                JSONObject()
-                    .put("role", if (message.role == Role.ASSISTANT) "assistant" else "user")
-                    .put("content", content),
-            )
+            if (message.role == Role.TOOL && !message.toolCallId.isNullOrBlank()) {
+                input.put(
+                    JSONObject()
+                        .put("type", "function_call_output")
+                        .put("call_id", message.toolCallId)
+                        .put("output", message.content.ifBlank { "(empty result)" }),
+                )
+                return@forEach
+            }
+            val textContent = message.textLikeContentProvided()
+            if (message.role == Role.ASSISTANT) {
+                if (textContent.isNotBlank()) {
+                    input.put(JSONObject().put("role", "assistant").put("content", textContent))
+                }
+                message.toolCalls.forEach { call ->
+                    input.put(
+                        JSONObject()
+                            .put("type", "function_call")
+                            .put("call_id", call.id)
+                            .put("name", call.name)
+                            .put("arguments", call.arguments.ifBlank { "{}" }),
+                    )
+                }
+                return@forEach
+            }
+            val mediaParts = JSONArray()
+            message.attachments.forEach { attachment ->
+                when (attachment.kind) {
+                    AttachmentKind.IMAGE -> attachment.imageBytes()?.let { bytes ->
+                        mediaParts.put(
+                            JSONObject()
+                                .put("type", "input_image")
+                                .put(
+                                    "image_url",
+                                    "data:${attachment.mime.ifBlank { "image/jpeg" }};base64," +
+                                        Base64.getEncoder().encodeToString(bytes),
+                                ),
+                        )
+                    }
+                    AttachmentKind.PDF -> attachment.pdfBytes()?.let { bytes ->
+                        mediaParts.put(
+                            JSONObject()
+                                .put("type", "input_file")
+                                .put("filename", attachment.name)
+                                .put("file_data", "data:application/pdf;base64," + Base64.getEncoder().encodeToString(bytes)),
+                        )
+                    }
+                    else -> Unit
+                }
+            }
+            if (mediaParts.length() == 0) {
+                if (textContent.isNotBlank()) {
+                    input.put(JSONObject().put("role", "user").put("content", textContent))
+                }
+            } else {
+                val parts = JSONArray()
+                if (textContent.isNotBlank()) {
+                    parts.put(JSONObject().put("type", "input_text").put("text", textContent))
+                }
+                for (i in 0 until mediaParts.length()) parts.put(mediaParts.get(i))
+                input.put(JSONObject().put("role", "user").put("content", parts))
+            }
         }
-        // store=false keeps conversation state local. This is also required for
-        // the planned Sign in with ChatGPT open-source plan-usage flow.
         val body = JSONObject()
             .put("model", request.model.id)
             .put("input", input)
             .put("store", false)
             .put("stream", true)
         request.systemPrompt?.takeIf { it.isNotBlank() }?.let { body.put("instructions", it) }
+        val tools = JSONArray()
+        request.tools.forEach { tools.put(it.toOpenAiFunction()) }
         if (request.webSearchEnabled) {
-            body.put(
-                "tools",
-                JSONArray().put(
-                    JSONObject()
-                        .put("type", "web_search")
-                        .put("search_context_size", "medium"),
-                ),
+            tools.put(
+                JSONObject()
+                    .put("type", "web_search")
+                    .put("search_context_size", "medium"),
             )
             body.put("include", JSONArray().put("web_search_call.action.sources"))
         }
+        if (tools.length() > 0) body.put("tools", tools)
         return body
     }
 
@@ -98,6 +158,11 @@ class OpenAiProvider(private val client: OkHttpClient) : ChatProvider {
                             active = false,
                         ),
                     )
+                } else if (item?.optText("type") == "function_call") {
+                    val call = parseToolCallItem(item)
+                    if (call != null && emittedToolCallIds.add(call.id)) {
+                        listOf(ProviderEvent.ToolCallRequested(call))
+                    } else emptyList()
                 } else {
                     emptyList()
                 }
@@ -110,7 +175,7 @@ class OpenAiProvider(private val client: OkHttpClient) : ChatProvider {
                 if (source != null) listOf(ProviderEvent.Search(sources = listOf(source))) else emptyList()
             }
             "response.completed", "response.incomplete" -> {
-                val events = ArrayList<ProviderEvent>(2)
+                val events = ArrayList<ProviderEvent>(4)
                 val response = json.optJSONObject("response")
                 if (response != null) {
                     val queries = LinkedHashSet<String>()
@@ -125,6 +190,12 @@ class OpenAiProvider(private val client: OkHttpClient) : ChatProvider {
                                     queries += parseQueries(action)
                                     parseSources(action?.optJSONArray("sources")).forEach { source ->
                                         sources.putIfAbsent(source.url, source)
+                                    }
+                                }
+                                "function_call" -> {
+                                    val call = parseToolCallItem(item)
+                                    if (call != null && emittedToolCallIds.add(call.id)) {
+                                        events += ProviderEvent.ToolCallRequested(call)
                                     }
                                 }
                                 "message" -> {
@@ -151,6 +222,16 @@ class OpenAiProvider(private val client: OkHttpClient) : ChatProvider {
             "response.failed", "error" -> throw ProviderException(errorMessage(json))
             else -> emptyList()
         }
+    }
+
+    private fun parseToolCallItem(item: JSONObject): ToolCall? {
+        val name = item.optText("name").trim()
+        if (name.isEmpty()) return null
+        val id = item.optText("call_id").trim().ifBlank { item.optText("id").trim() }
+        if (id.isEmpty()) return null
+        val rawArgs = item.optText("arguments").trim()
+        val args = rawArgs.ifBlank { item.optJSONObject("arguments")?.toString().orEmpty().ifBlank { "{}" } }
+        return ToolCall(id = id, name = name, arguments = args)
     }
 
     private fun parseQueries(action: JSONObject?): List<String> {

@@ -51,6 +51,7 @@ import io.github.peter5235252.manyfold.data.ProviderId
 import io.github.peter5235252.manyfold.data.ProviderInfo
 import io.github.peter5235252.manyfold.data.SettingsStore
 import io.github.peter5235252.manyfold.ui.ChatUiState
+import io.github.peter5235252.manyfold.ui.components.GitHubBadge
 import io.github.peter5235252.manyfold.ui.components.ProviderBadge
 import io.github.peter5235252.manyfold.ui.components.TerminalBadge
 import io.github.peter5235252.manyfold.ui.components.WebBadge
@@ -60,7 +61,9 @@ fun SettingsScreen(
     state: ChatUiState,
     onBack: () -> Unit,
     onOpenDesktop: () -> Unit,
+    onOpenGitHub: () -> Unit,
     onToggleWebSearch: (Boolean) -> Unit,
+    onToggleTools: (Boolean) -> Unit,
     onSaveKey: (ProviderId, String) -> Boolean,
     onClearKey: (ProviderId) -> Unit,
     onSaveLocal: (String, String, String?) -> Boolean,
@@ -122,8 +125,16 @@ fun SettingsScreen(
                 DesktopRow(desktopName = state.desktopName, onClick = onOpenDesktop)
             }
 
+            item(key = "github") {
+                GitHubRow(connected = state.githubConnected, login = state.githubLogin, onClick = onOpenGitHub)
+            }
+
             item(key = "web_search") {
                 WebSearchRow(enabled = state.webSearchEnabled, onToggle = onToggleWebSearch)
+            }
+
+            item(key = "tools") {
+                ToolsRow(enabled = state.toolsEnabled, onToggle = onToggleTools)
             }
 
             state.settingsError?.let { message ->
@@ -253,6 +264,70 @@ private fun DesktopRow(desktopName: String?, onClick: () -> Unit) {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(22.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun GitHubRow(connected: Boolean, login: String?, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GitHubBadge(size = 32.dp)
+            Spacer(Modifier.size(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("GitHub", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = if (connected) "Connected · @${login.orEmpty()}" else "Not connected",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToolsRow(enabled: Boolean, onToggle: (Boolean) -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TerminalBadge(
+                size = 32.dp,
+                container = MaterialTheme.colorScheme.tertiaryContainer,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            Spacer(Modifier.size(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Model tools", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "GitHub reads and web fetch",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = enabled, onCheckedChange = onToggle)
         }
     }
 }

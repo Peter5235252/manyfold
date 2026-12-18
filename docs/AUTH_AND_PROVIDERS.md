@@ -69,6 +69,17 @@ History note: Manyfold sends only the visible text/tool history back on later tu
 
 Sources: [OpenAI web search guide](https://developers.openai.com/api/docs/guides/tools-web-search), [Anthropic web search tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool), [Gemini grounding with Google Search](https://ai.google.dev/gemini-api/docs/google-search), [DeepSeek web tools](https://api-docs.deepseek.com/guides/web_tools).
 
+## GitHub authentication
+
+- Current UI: paste a GitHub personal access token; it is validated with `GET /user`, stored via `SecureKeyStore` (AES-256-GCM Android Keystore), and never logged. Classic tokens need `repo` (or `public_repo` for public-only) and `read:user`; fine-grained tokens need read access for contents, issues, pull requests and actions metadata/logs.
+- `GitHubClient.deviceCode` / `pollDeviceToken` implement GitHub OAuth Device Flow (`POST https://github.com/login/device/code`, `POST https://github.com/login/oauth/access_token` with `grant_type=urn:ietf:params:oauth:grant-type:device_code`) for an OAuth app client ID. A client ID is public and not a secret; once a Manyfold OAuth app is registered, the device-flow UI can be enabled without a server or client secret. Until then, token connect is the working path.
+
+## Client-side tool calling and attachments
+
+- Provider-native function tools are added only when **Model tools** is on: OpenAI Responses `tools:[{type:function,name,description,parameters}]`; Anthropic `tools` with `input_schema`; Gemini `functionDeclarations`; DeepSeek/local Chat Completions `tools` with `{type:function,function:{...}}`. Server-side web-search tools are appended alongside.
+- Tool results are sent as OpenAI `function_call_output`, Anthropic `tool_result`, Gemini `functionResponse`, and Chat Completions role `tool` with `tool_call_id`.
+- Attachments: OpenAI `input_image`/`input_file`; Anthropic image/document blocks; Gemini `inline_data`; DeepSeek/local `image_url` data URLs (PDF pages rendered as images via Android `PdfRenderer` when no native PDF block exists). Text/Office/GitHub context is extracted or composed locally and appended as labelled text.
+
 ## Local OpenAI-compatible servers
 
 - Base URL examples: `http://192.168.1.50:11434` (Ollama), `http://192.168.1.50:8080` (llama.cpp server), `http://192.168.1.50:1234` (LM Studio), `http://gpu-box:8000` (vLLM).

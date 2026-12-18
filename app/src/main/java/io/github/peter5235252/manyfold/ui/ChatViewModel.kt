@@ -1,11 +1,17 @@
 package io.github.peter5235252.manyfold.ui
 
 import android.app.Application
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.peter5235252.manyfold.data.Attachment
+import io.github.peter5235252.manyfold.data.AttachmentException
+import io.github.peter5235252.manyfold.data.AttachmentKind
+import io.github.peter5235252.manyfold.data.AttachmentStore
+import io.github.peter5235252.manyfold.data.BuiltInTools
 import io.github.peter5235252.manyfold.data.ChatMessage
 import io.github.peter5235252.manyfold.data.Conversation
 import io.github.peter5235252.manyfold.data.ConversationStore
@@ -13,6 +19,11 @@ import io.github.peter5235252.manyfold.data.DesktopClient
 import io.github.peter5235252.manyfold.data.DesktopException
 import io.github.peter5235252.manyfold.data.DesktopExecResult
 import io.github.peter5235252.manyfold.data.DesktopPairingCodec
+import io.github.peter5235252.manyfold.data.GitHubClient
+import io.github.peter5235252.manyfold.data.GitHubComment
+import io.github.peter5235252.manyfold.data.GitHubException
+import io.github.peter5235252.manyfold.data.GitHubIssue
+import io.github.peter5235252.manyfold.data.GitHubRepo
 import io.github.peter5235252.manyfold.data.ModelCatalog
 import io.github.peter5235252.manyfold.data.ModelSpec
 import io.github.peter5235252.manyfold.data.ProviderId
@@ -20,6 +31,8 @@ import io.github.peter5235252.manyfold.data.Role
 import io.github.peter5235252.manyfold.data.SearchSource
 import io.github.peter5235252.manyfold.data.SettingsStore
 import io.github.peter5235252.manyfold.data.SystemPrompt
+import io.github.peter5235252.manyfold.data.ToolCall
+import io.github.peter5235252.manyfold.data.ToolSpec
 import io.github.peter5235252.manyfold.data.provider.LocalEndpoint
 import io.github.peter5235252.manyfold.data.provider.ProviderEvent
 import io.github.peter5235252.manyfold.data.provider.ProviderException
@@ -41,7 +54,7 @@ import kotlinx.coroutines.withContext
 import java.time.ZonedDateTime
 import java.util.UUID
 
-enum class Screen { CHAT, SETTINGS, DESKTOP }
+enum class Screen { CHAT, SETTINGS, DESKTOP, GITHUB }
 
 enum class CommandState { PENDING, RUNNING, DONE, FAILED, CANCELLED }
 
@@ -82,6 +95,29 @@ data class ChatUiState(
     val desktopNotice: String? = null,
     val pendingCommands: List<PendingCommand> = emptyList(),
     val webSearchEnabled: Boolean = true,
+    // Attachments waiting to be sent
+    val pendingAttachments: List<Attachment> = emptyList(),
+    val attachmentBusy: Boolean = false,
+    val attachmentNotice: String? = null,
+    // GitHub read-first integration
+    val toolsEnabled: Boolean = true,
+    val githubConnected: Boolean = false,
+    val githubLogin: String? = null,
+    val githubName: String? = null,
+    val githubToolsEnabled: Boolean = true,
+    val githubBusy: Boolean = false,
+    val githubLoading: Boolean = false,
+    val githubError: String? = null,
+    val githubNotice: String? = null,
+    val githubRepos: List<GitHubRepo> = emptyList(),
+    val githubSelectedRepo: GitHubRepo? = null,
+    val githubReadme: String? = null,
+    val githubIssues: List<GitHubIssue> = emptyList(),
+    val githubPulls: List<GitHubIssue> = emptyList(),
+    val githubDetail: GitHubIssue? = null,
+    val githubDetailLoading: Boolean = false,
+    val githubComments: List<GitHubComment> = emptyList(),
+    val githubPullDiff: String? = null,
 ) {
     val activeConversation: Conversation?
         get() = conversations.firstOrNull { it.id == activeId }
@@ -99,6 +135,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val settings = SettingsStore(application)
     private val store = ConversationStore(application)
+    private val attachmentStore = AttachmentStore(application)
+    private val githubClient by lazy { GitHubClient() }
+    private val builtInTools by lazy { BuiltInTools(githubClient) }
 
     private val _ui = MutableStateFlow(
         ChatUiState(
@@ -110,6 +149,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             desktopUrl = settings.desktopUrl,
             desktopToolsEnabled = settings.desktopName != null && settings.desktopToolsEnabled,
             webSearchEnabled = settings.webSearchEnabled,
+            toolsEnabled = settings.toolsEnabled,
+            githubConnected = settings.githubConnected,
+            githubLogin = settings.githubLogin,
+            githubName = settings.githubName,
+            githubToolsEnabled = settings.githubToolsEnabled,
         ),
     )
     val ui: StateFlow<ChatUiState> = _ui.asStateFlow()
@@ -221,6 +265,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun onNewChat() {
         cancelActiveStream()
         cancelPendingCommands()
+        discardPendingAttachments()
         _ui.update {
             it.copy(
                 activeId = null,
@@ -240,6 +285,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         cancelActiveStream()
         cancelPendingCommands()
+        discardPendingAttachments()
         _ui.update {
             it.copy(
                 activeId = conversationId,
@@ -252,6 +298,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onDeleteConversation(conversationId: String) {
         if (_ui.value.activeId == conversationId) cancelActiveStream()
+        val removed = _ui.value.conversations.firstOrNull { it.id == conversationId }
         _ui.update { state ->
             val remaining = state.conversations.filterNot { it.id == conversationId }
             state.copy(
@@ -261,6 +308,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 pendingCommands = state.pendingCommands.filterNot { it.conversationId == conversationId },
             )
         }
+        if (removed != null) {
+            val attachments = removed.messages.flatMap { it.attachments }
+            if (attachments.isNotEmpty()) {
+                viewModelScope.launch(Dispatchers.IO) { attachmentStore.deleteAttachments(attachments) }
+            }
+        }
         persistAsync()
     }
 
@@ -268,9 +321,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onSend() {
         val state = _ui.value
-        if (state.isStreaming) return
-        val prompt = state.composerText.trim()
-        if (prompt.isEmpty()) return
+        if (state.isStreaming || state.attachmentBusy) return
+        val pendingAttachments = state.pendingAttachments
+        val typedPrompt = state.composerText.trim()
+        if (typedPrompt.isEmpty() && pendingAttachments.isEmpty()) return
+        val prompt = typedPrompt.ifBlank { "Please review the attached file." }
 
         val model = state.selectedModel
         val setupProblem = state.setupHint(model)
@@ -287,6 +342,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             role = Role.USER,
             content = prompt,
             createdAt = now,
+            attachments = pendingAttachments,
         )
         val placeholder = ChatMessage(
             id = assistantId,
@@ -322,12 +378,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val requestMessages = trimForRequest((existing?.messages ?: emptyList()) + userMessage)
         val systemPrompt = systemPromptFor(model)
         val webSearchActive = state.webSearchEnabled && webSearchSupported(model)
+        val tools = toolSpecsFor()
 
         _ui.update {
             it.copy(
                 conversations = updatedConversations,
                 activeId = conversationId,
                 composerText = "",
+                pendingAttachments = emptyList(),
                 isStreaming = true,
                 banner = null,
                 selectedModelId = model.id,
@@ -345,6 +403,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 messages = requestMessages,
                 systemPrompt = systemPrompt,
                 webSearchEnabled = webSearchActive,
+                tools = tools,
             )
         }
     }
@@ -369,17 +428,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         messages: List<ChatMessage>,
         systemPrompt: String,
         webSearchEnabled: Boolean,
+        tools: List<ToolSpec>,
+        depth: Int = 0,
     ) {
         val thisJob = currentCoroutineContext()[Job]
         val content = StringBuilder()
         val reasoning = StringBuilder()
         val searchQueries = LinkedHashSet<String>()
         val searchSources = LinkedHashMap<String, SearchSource>()
+        val toolCalls = LinkedHashMap<String, ToolCall>()
         var failure: String? = null
+        var cancelled = false
         var lastUiFlush = 0L
 
         try {
-            // Keystore decryption and OkHttp client initialization happen on IO.
+            // Keystore decryption, request serialization (including attachments)
+            // and OkHttp client initialization happen on IO.
             val (request, chatProvider) = withContext(Dispatchers.IO) {
                 val providerRequest = ProviderRequest(
                     model = model,
@@ -389,11 +453,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     localModel = settings.localModel,
                     systemPrompt = systemPrompt,
                     webSearchEnabled = webSearchEnabled,
+                    tools = tools,
                 )
                 providerRequest to ProviderRegistry.forProvider(model.provider)
             }
+            val events = withContext(Dispatchers.IO) { chatProvider.stream(request) }
 
-            chatProvider.stream(request).collect { event ->
+            events.collect { event ->
                 when (event) {
                     is ProviderEvent.TextDelta -> content.append(event.text)
                     is ProviderEvent.ReasoningDelta -> reasoning.append(event.text)
@@ -420,6 +486,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         streamingText.searchQueries = searchQueries.toList()
                         streamingText.searchSources = searchSources.values.toList()
                     }
+                    is ProviderEvent.ToolCallRequested -> {
+                        toolCalls[event.call.id] = event.call
+                    }
                     ProviderEvent.Done -> Unit
                 }
                 // Recomposition is throttled to ~20 fps. Writes go to
@@ -431,7 +500,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     streamingText.reasoning = reasoning.toString()
                 }
             }
-        } catch (cancelled: CancellationException) {
+        } catch (cancelledError: CancellationException) {
+            cancelled = true
             // Stop button / new chat / switching chats: keep partial output.
         } catch (error: Throwable) {
             failure = when (error) {
@@ -448,7 +518,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 display = text
                 banner = null
             } else {
-                val failedWithNoText = text.isEmpty()
+                val failedWithNoText = text.isEmpty() && toolCalls.isEmpty()
                 display = if (failedWithNoText) {
                     "Couldn't complete this reply.\n$finalError"
                 } else {
@@ -456,6 +526,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 banner = if (failedWithNoText) null else finalError
             }
+            val completedToolCalls = toolCalls.values.toList()
+            val willContinueWithTools = !cancelled && finalError == null &&
+                completedToolCalls.isNotEmpty() && depth < MAX_TOOL_ITERATIONS
             finishAssistantMessage(
                 conversationId = conversationId,
                 assistantId = assistantId,
@@ -464,12 +537,90 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 isError = finalError != null,
                 banner = banner,
                 job = thisJob,
-                allowDesktopCommands = _ui.value.desktopToolsEnabled && _ui.value.desktopName != null,
+                allowDesktopCommands = _ui.value.desktopToolsEnabled && _ui.value.desktopName != null &&
+                    completedToolCalls.isEmpty(),
                 searchQueries = searchQueries.toList(),
                 searchSources = searchSources.values.toList(),
+                toolCalls = completedToolCalls,
+                keepStreaming = willContinueWithTools,
             )
-            if (streamJob === thisJob) streamingText.reset()
+            if (streamJob === thisJob && !willContinueWithTools) streamingText.reset()
         }
+        if (!cancelled && failure == null && toolCalls.isNotEmpty() && depth < MAX_TOOL_ITERATIONS) {
+            continueWithToolCalls(
+                conversationId = conversationId,
+                model = model,
+                calls = toolCalls.values.toList(),
+                depth = depth,
+            )
+        }
+    }
+
+    private suspend fun continueWithToolCalls(
+        conversationId: String,
+        model: ModelSpec,
+        calls: List<ToolCall>,
+        depth: Int,
+    ) {
+        val token = withContext(Dispatchers.IO) { settings.githubToken() }
+        val resultMessages = ArrayList<ChatMessage>(calls.size)
+        val now = System.currentTimeMillis()
+        calls.forEachIndexed { index, call ->
+            val outcome = withContext(Dispatchers.IO) { builtInTools.execute(call, token) }
+            resultMessages.add(
+                ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = Role.TOOL,
+                    content = outcome.content,
+                    modelId = model.id,
+                    createdAt = now + index,
+                    isError = outcome.isError,
+                    toolName = call.name,
+                    toolCallId = call.id,
+                ),
+            )
+        }
+        val state = _ui.value
+        val conversation = state.conversations.firstOrNull { it.id == conversationId } ?: return
+        val assistantId = UUID.randomUUID().toString()
+        val placeholder = ChatMessage(
+            id = assistantId,
+            role = Role.ASSISTANT,
+            content = "",
+            modelId = model.id,
+            createdAt = now + resultMessages.size + 1,
+        )
+        val updatedConversation = conversation.copy(
+            modelId = model.id,
+            messages = conversation.messages + resultMessages + placeholder,
+            updatedAt = now,
+        )
+        val updatedConversations = state.conversations.map {
+            if (it.id == conversationId) updatedConversation else it
+        }
+        val requestMessages = trimForRequest(updatedConversation.messages.dropLast(1))
+        val systemPrompt = systemPromptFor(model)
+        val webSearchActive = state.webSearchEnabled && webSearchSupported(model)
+        val tools = toolSpecsFor()
+        _ui.update {
+            it.copy(
+                conversations = updatedConversations,
+                isStreaming = true,
+                banner = null,
+            )
+        }
+        persistAsync()
+        streamingText.reset()
+        runGeneration(
+            conversationId = conversationId,
+            assistantId = assistantId,
+            model = model,
+            messages = requestMessages,
+            systemPrompt = systemPrompt,
+            webSearchEnabled = webSearchActive,
+            tools = tools,
+            depth = depth + 1,
+        )
     }
 
     /**
@@ -487,11 +638,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         allowDesktopCommands: Boolean,
         searchQueries: List<String>,
         searchSources: List<SearchSource>,
+        toolCalls: List<ToolCall>,
+        keepStreaming: Boolean = false,
     ) {
         val now = System.currentTimeMillis()
         val desktopReady = allowDesktopCommands && !isError &&
             _ui.value.desktopToolsEnabled && _ui.value.desktopName != null
-        val newCommands = if (desktopReady) extractDesktopCommands(content) else emptyList()
+        val newCommands = if (desktopReady && toolCalls.isEmpty()) extractDesktopCommands(content) else emptyList()
         var didUpdateConversation = false
         _ui.update { state ->
             val isCurrent = job != null && streamJob === job
@@ -499,7 +652,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 if (conversation.id != conversationId) return@map conversation
                 val updatedMessages = conversation.messages.mapNotNull { message ->
                     if (message.id != assistantId) return@mapNotNull message
-                    if (!isError && content.isEmpty() && reasoning.isEmpty()) {
+                    if (!isError && content.isEmpty() && reasoning.isEmpty() && toolCalls.isEmpty()) {
                         return@mapNotNull null
                     }
                     message.copy(
@@ -508,6 +661,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         isError = isError,
                         searchQueries = searchQueries,
                         sources = searchSources,
+                        toolCalls = toolCalls,
                     )
                 }
                 didUpdateConversation = true
@@ -523,7 +677,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             state.copy(
                 conversations = updatedConversations,
-                isStreaming = if (isCurrent) false else state.isStreaming,
+                isStreaming = if (isCurrent && !keepStreaming) false else state.isStreaming,
                 banner = banner ?: state.banner,
                 pendingCommands = if (added.isEmpty()) state.pendingCommands else (state.pendingCommands + added).takeLast(30),
             )
@@ -648,6 +802,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val requestMessages = trimForRequest(updatedConversation.messages.dropLast(1))
         val systemPrompt = systemPromptFor(model)
         val webSearchActive = _ui.value.webSearchEnabled && webSearchSupported(model)
+        val tools = toolSpecsFor()
 
         _ui.update {
             it.copy(
@@ -667,6 +822,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 messages = requestMessages,
                 systemPrompt = systemPrompt,
                 webSearchEnabled = webSearchActive,
+                tools = tools,
             )
         }
     }
@@ -695,6 +851,405 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun setWebSearchEnabled(enabled: Boolean) {
         settings.webSearchEnabled = enabled
         _ui.update { it.copy(webSearchEnabled = enabled) }
+    }
+
+    // ---- Attachments ------------------------------------------------------
+
+    fun addAttachments(uris: List<Uri>) {
+        if (uris.isEmpty() || _ui.value.attachmentBusy) return
+        val room = MAX_PENDING_ATTACHMENTS - _ui.value.pendingAttachments.size
+        if (room <= 0) {
+            _ui.update { it.copy(banner = "Up to $MAX_PENDING_ATTACHMENTS files per message.") }
+            return
+        }
+        val selected = uris.take(room)
+        _ui.update { it.copy(attachmentBusy = true, banner = null, attachmentNotice = null) }
+        viewModelScope.launch {
+            val (imported, errors) = withContext(Dispatchers.IO) {
+                val ok = ArrayList<Attachment>()
+                val failures = ArrayList<String>()
+                selected.forEach { uri ->
+                    runCatching { attachmentStore.import(uri) }
+                        .onSuccess { ok.add(it) }
+                        .onFailure { failures.add((it as? AttachmentException)?.message ?: "Could not attach that file.") }
+                }
+                ok to failures
+            }
+            val overflow = _ui.value.pendingAttachments.size + imported.size - MAX_PENDING_ATTACHMENTS
+            val accepted = if (overflow > 0) imported.dropLast(overflow) else imported
+            val dropped = if (overflow > 0) imported.takeLast(overflow) else emptyList()
+            if (dropped.isNotEmpty()) {
+                withContext(Dispatchers.IO) { attachmentStore.deleteAttachments(dropped) }
+            }
+            val message = when {
+                errors.isNotEmpty() -> errors.first()
+                uris.size > selected.size -> "Up to $MAX_PENDING_ATTACHMENTS files per message."
+                else -> null
+            }
+            _ui.update { state ->
+                state.copy(
+                    pendingAttachments = (state.pendingAttachments + accepted).take(MAX_PENDING_ATTACHMENTS),
+                    attachmentBusy = false,
+                    banner = message ?: state.banner,
+                )
+            }
+        }
+    }
+
+    fun removePendingAttachment(attachmentId: String) {
+        val removed = _ui.value.pendingAttachments.firstOrNull { it.id == attachmentId } ?: return
+        _ui.update { state ->
+            state.copy(pendingAttachments = state.pendingAttachments.filterNot { it.id == attachmentId })
+        }
+        viewModelScope.launch(Dispatchers.IO) { attachmentStore.deleteAttachment(removed) }
+    }
+
+    private fun discardPendingAttachments() {
+        val pending = _ui.value.pendingAttachments
+        if (pending.isEmpty()) return
+        _ui.update { it.copy(pendingAttachments = emptyList(), attachmentBusy = false) }
+        viewModelScope.launch(Dispatchers.IO) { attachmentStore.deleteAttachments(pending) }
+    }
+
+    // ---- GitHub read-first integration -----------------------------------
+
+    fun openGitHub() {
+        _ui.update {
+            it.copy(
+                screen = Screen.GITHUB,
+                showHistory = false,
+                showModelPicker = false,
+                githubError = null,
+                githubNotice = null,
+            )
+        }
+        val state = _ui.value
+        if (state.githubConnected && state.githubRepos.isEmpty() && !state.githubLoading) {
+            loadGitHubRepos()
+        }
+    }
+
+    fun closeGitHub() {
+        _ui.update {
+            it.copy(
+                screen = Screen.SETTINGS,
+                githubSelectedRepo = null,
+                githubDetail = null,
+                githubDetailLoading = false,
+                githubComments = emptyList(),
+                githubPullDiff = null,
+                githubLoading = false,
+                githubError = null,
+                githubNotice = null,
+            )
+        }
+    }
+
+    fun connectGitHub(token: String) {
+        val clean = token.trim()
+        if (clean.isBlank()) {
+            _ui.update { it.copy(githubError = "Enter a GitHub token.") }
+            return
+        }
+        if (_ui.value.githubBusy) return
+        _ui.update { it.copy(githubBusy = true, githubError = null, githubNotice = null) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val user = githubClient.user(clean)
+                    if (!settings.saveGitHubAccount(clean, user)) {
+                        throw GitHubException("Could not encrypt the token on this device.")
+                    }
+                    user
+                }
+            }
+            outcome.onSuccess { user ->
+                _ui.update {
+                    it.copy(
+                        githubBusy = false,
+                        githubConnected = true,
+                        githubLogin = user.login,
+                        githubName = user.name,
+                        githubRepos = emptyList(),
+                        githubError = null,
+                        githubNotice = "Connected as ${user.login}.",
+                    )
+                }
+                loadGitHubRepos()
+            }.onFailure { error ->
+                _ui.update {
+                    it.copy(
+                        githubBusy = false,
+                        githubError = (error as? GitHubException)?.message
+                            ?: "Could not connect to GitHub. Check the token and connection.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun disconnectGitHub() {
+        settings.clearGitHub()
+        _ui.update {
+            it.copy(
+                githubConnected = false,
+                githubLogin = null,
+                githubName = null,
+                githubRepos = emptyList(),
+                githubSelectedRepo = null,
+                githubDetail = null,
+                githubDetailLoading = false,
+                githubComments = emptyList(),
+                githubPullDiff = null,
+                githubLoading = false,
+                githubBusy = false,
+                githubError = null,
+                githubNotice = "GitHub disconnected.",
+            )
+        }
+    }
+
+    fun refreshGitHubRepos() {
+        if (!_ui.value.githubConnected) return
+        loadGitHubRepos()
+    }
+
+    private fun loadGitHubRepos() {
+        if (_ui.value.githubLoading) return
+        _ui.update { it.copy(githubLoading = true, githubError = null) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val token = settings.githubToken() ?: throw GitHubException("GitHub is not connected.")
+                    githubClient.repos(token)
+                }
+            }
+            outcome.onSuccess { repos ->
+                _ui.update { it.copy(githubLoading = false, githubRepos = repos) }
+            }.onFailure { error ->
+                _ui.update {
+                    it.copy(
+                        githubLoading = false,
+                        githubError = (error as? GitHubException)?.message ?: "Could not load repositories.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun openGitHubRepo(repo: GitHubRepo) {
+        _ui.update {
+            it.copy(
+                githubSelectedRepo = repo,
+                githubReadme = null,
+                githubIssues = emptyList(),
+                githubPulls = emptyList(),
+                githubDetail = null,
+                githubDetailLoading = false,
+                githubComments = emptyList(),
+                githubPullDiff = null,
+                githubLoading = true,
+                githubError = null,
+                githubNotice = null,
+            )
+        }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val token = settings.githubToken() ?: throw GitHubException("GitHub is not connected.")
+                    GitHubRepoBundle(
+                        readme = githubClient.readme(token, repo.fullName),
+                        issues = githubClient.issues(token, repo.fullName),
+                        pulls = githubClient.pulls(token, repo.fullName),
+                    )
+                }
+            }
+            outcome.onSuccess { bundle ->
+                if (_ui.value.githubSelectedRepo?.fullName != repo.fullName) return@onSuccess
+                _ui.update {
+                    it.copy(
+                        githubLoading = false,
+                        githubReadme = bundle.readme,
+                        githubIssues = bundle.issues,
+                        githubPulls = bundle.pulls,
+                    )
+                }
+            }.onFailure { error ->
+                _ui.update {
+                    it.copy(
+                        githubLoading = false,
+                        githubError = (error as? GitHubException)?.message ?: "Could not load repository.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun closeGitHubRepo() {
+        _ui.update {
+            it.copy(
+                githubSelectedRepo = null,
+                githubReadme = null,
+                githubIssues = emptyList(),
+                githubPulls = emptyList(),
+                githubDetail = null,
+                githubDetailLoading = false,
+                githubComments = emptyList(),
+                githubPullDiff = null,
+                githubLoading = false,
+                githubError = null,
+            )
+        }
+    }
+
+    fun openGitHubIssue(issue: GitHubIssue) {
+        val repo = _ui.value.githubSelectedRepo ?: return
+        _ui.update {
+            it.copy(
+                githubDetail = issue,
+                githubDetailLoading = true,
+                githubComments = emptyList(),
+                githubPullDiff = null,
+                githubError = null,
+                githubNotice = null,
+            )
+        }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val token = settings.githubToken() ?: throw GitHubException("GitHub is not connected.")
+                    GitHubDetailBundle(
+                        issue = githubClient.issue(token, repo.fullName, issue.number),
+                        comments = githubClient.comments(token, repo.fullName, issue.number),
+                        diff = if (issue.isPullRequest) githubClient.pullDiff(token, repo.fullName, issue.number) else null,
+                    )
+                }
+            }
+            outcome.onSuccess { bundle ->
+                if (_ui.value.githubDetail?.number != issue.number) return@onSuccess
+                _ui.update {
+                    it.copy(
+                        githubDetailLoading = false,
+                        githubDetail = bundle.issue,
+                        githubComments = bundle.comments,
+                        githubPullDiff = bundle.diff,
+                    )
+                }
+            }.onFailure { error ->
+                _ui.update {
+                    it.copy(
+                        githubDetailLoading = false,
+                        githubError = (error as? GitHubException)?.message ?: "Could not load the item.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun closeGitHubDetail() {
+        _ui.update {
+            it.copy(
+                githubDetail = null,
+                githubDetailLoading = false,
+                githubComments = emptyList(),
+                githubPullDiff = null,
+                githubError = null,
+            )
+        }
+    }
+
+    fun attachGitHubRepoContext() {
+        val repo = _ui.value.githubSelectedRepo ?: return
+        val readme = _ui.value.githubReadme.orEmpty()
+        val text = buildString {
+            append("# GitHub repository: ").append(repo.fullName).append("\n")
+            append("Default branch: ").append(repo.defaultBranch).append(" · ")
+            append(if (repo.isPrivate) "private" else "public").append(" · ").append(repo.stars).append(" stars\n")
+            if (repo.description.isNotBlank()) append("Description: ").append(repo.description).append("\n")
+            if (repo.htmlUrl.isNotBlank()) append("URL: ").append(repo.htmlUrl).append("\n")
+            if (readme.isNotBlank()) append("\n## README\n").append(readme.take(14_000))
+        }
+        attachContext("${repo.owner}-${repo.name}.md", text)
+    }
+
+    fun attachGitHubDetailContext() {
+        val issue = _ui.value.githubDetail ?: return
+        val repo = _ui.value.githubSelectedRepo ?: return
+        val comments = _ui.value.githubComments
+        val diff = _ui.value.githubPullDiff
+        val kind = if (issue.isPullRequest) "PR" else "Issue"
+        val text = buildString {
+            append("# GitHub $kind: ").append(repo.fullName).append("#").append(issue.number).append("\n")
+            append("Title: ").append(issue.title).append("\n")
+            append("State: ").append(issue.state)
+            append(" · Author: @").append(issue.author.ifBlank { "unknown" })
+            if (issue.labels.isNotEmpty()) append(" · Labels: ").append(issue.labels.joinToString(", "))
+            if (issue.isPullRequest && issue.headRef.isNotBlank()) {
+                append(" · Branches: ").append(issue.headRef).append(" -> ").append(issue.baseRef)
+            }
+            append("\n")
+            if (issue.htmlUrl.isNotBlank()) append("URL: ").append(issue.htmlUrl).append("\n")
+            append("\n## Description\n").append(issue.body.take(10_000)).append("\n")
+            if (comments.isNotEmpty()) {
+                append("\n## Comments\n")
+                comments.forEach { comment ->
+                    append("\n### @").append(comment.author.ifBlank { "unknown" }).append("\n")
+                    append(comment.body.take(3000)).append("\n")
+                }
+            }
+            if (!diff.isNullOrBlank()) append("\n## Diff (truncated)\n```diff\n").append(diff.take(16_000)).append("\n```\n")
+        }
+        attachContext("${repo.name}-${if (issue.isPullRequest) "pr" else "issue"}-${issue.number}.md", text)
+    }
+
+    private fun attachContext(name: String, text: String) {
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching { attachmentStore.createContext(name, text) }
+            }
+            outcome.onSuccess { attachment ->
+                _ui.update { state ->
+                    val existing = state.pendingAttachments
+                    if (existing.size >= MAX_PENDING_ATTACHMENTS) {
+                        state.copy(githubError = "Up to $MAX_PENDING_ATTACHMENTS files per message.")
+                    } else {
+                        state.copy(
+                            screen = Screen.CHAT,
+                            pendingAttachments = existing + attachment,
+                            githubSelectedRepo = null,
+                            githubDetail = null,
+                            githubDetailLoading = false,
+                            githubComments = emptyList(),
+                            githubPullDiff = null,
+                            githubError = null,
+                            githubNotice = null,
+                        )
+                    }
+                }
+            }.onFailure {
+                _ui.update { it.copy(githubError = "Could not attach GitHub context.") }
+            }
+        }
+    }
+
+    fun setToolsEnabled(enabled: Boolean) {
+        settings.toolsEnabled = enabled
+        _ui.update { it.copy(toolsEnabled = enabled) }
+    }
+
+    fun setGitHubToolsEnabled(enabled: Boolean) {
+        settings.githubToolsEnabled = enabled
+        _ui.update { it.copy(githubToolsEnabled = enabled) }
+    }
+
+    private fun toolSpecsFor(): List<ToolSpec> {
+        val state = _ui.value
+        if (!state.toolsEnabled) return emptyList()
+        return builtInTools.specs(
+            githubConnected = state.githubConnected,
+            githubToolsEnabled = state.githubToolsEnabled,
+            webFetchEnabled = true,
+        )
     }
 
     // ---- Desktop pairing and settings ------------------------------------
@@ -923,7 +1478,36 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             kept.addFirst(message)
             chars += length
         }
-        return kept.toList()
+        // Bound attachment payloads: keep full files only on the newest few
+        // turns and replace older ones with a text marker, so long chats do
+        // not re-upload megabytes on every request.
+        var attachmentMessages = 0
+        var attachmentBytes = 0L
+        val bounded = ArrayList<ChatMessage>(kept.size)
+        for (message in kept.asReversed()) {
+            if (message.attachments.isEmpty()) {
+                bounded.add(message)
+                continue
+            }
+            val bytes = message.attachments.sumOf { it.sizeBytes }
+            val keep = message.role == Role.USER && attachmentMessages < MAX_CONTEXT_ATTACHMENT_MESSAGES &&
+                attachmentBytes + bytes <= MAX_CONTEXT_ATTACHMENT_BYTES
+            if (keep) {
+                attachmentMessages++
+                attachmentBytes += bytes
+                bounded.add(message)
+            } else {
+                val omitted = message.attachments.joinToString(", ") { it.name }
+                val note = "\n[Earlier attachments omitted from context: $omitted]"
+                bounded.add(
+                    message.copy(
+                        content = message.content + note,
+                        attachments = emptyList(),
+                    ),
+                )
+            }
+        }
+        return bounded.asReversed()
     }
 
     private fun friendlyError(error: Throwable): String = when (error) {
@@ -933,10 +1517,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         else -> "Something went wrong. Try again."
     }
 
+    private data class GitHubRepoBundle(
+        val readme: String?,
+        val issues: List<GitHubIssue>,
+        val pulls: List<GitHubIssue>,
+    )
+
+    private data class GitHubDetailBundle(
+        val issue: GitHubIssue,
+        val comments: List<GitHubComment>,
+        val diff: String?,
+    )
+
     private companion object {
         const val UI_FLUSH_INTERVAL_MS = 50L
         const val MAX_CONTEXT_MESSAGES = 24
         const val MAX_CONTEXT_CHARS = 160_000
+        const val MAX_CONTEXT_ATTACHMENT_MESSAGES = 2
+        const val MAX_CONTEXT_ATTACHMENT_BYTES = 12L * 1024 * 1024
         const val MAX_COMMAND_CHARS = 2000
+        const val MAX_TOOL_ITERATIONS = 4
+        const val MAX_PENDING_ATTACHMENTS = 6
     }
 }

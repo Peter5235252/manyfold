@@ -1,9 +1,14 @@
 package io.github.peter5235252.manyfold.data.provider
 
+import io.github.peter5235252.manyfold.data.AttachmentKind
 import io.github.peter5235252.manyfold.data.Role
 import io.github.peter5235252.manyfold.data.SearchSource
+import io.github.peter5235252.manyfold.data.ToolCall
 import io.github.peter5235252.manyfold.data.optText
+import io.github.peter5235252.manyfold.data.toGeminiFunctionDeclaration
 import io.github.peter5235252.manyfold.data.providerContent
+import java.util.Base64
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -31,16 +36,64 @@ class GeminiProvider(private val client: OkHttpClient) : ChatProvider {
     internal fun buildRequestBody(request: ProviderRequest): JSONObject {
         val contents = JSONArray()
         request.messages.forEach { message ->
-            val content = message.providerContent()
-            if (content.isBlank()) return@forEach
-            contents.put(
-                JSONObject()
-                    .put("role", if (message.role == Role.ASSISTANT) "model" else "user")
-                    .put(
-                        "parts",
-                        JSONArray().put(JSONObject().put("text", content)),
-                    ),
-            )
+            if (message.role == Role.TOOL && !message.toolCallId.isNullOrBlank()) {
+                contents.put(
+                    JSONObject()
+                        .put("role", "user")
+                        .put(
+                            "parts",
+                            JSONArray().put(
+                                JSONObject().put(
+                                    "functionResponse",
+                                    JSONObject()
+                                        .put("name", message.toolName ?: "tool")
+                                        .put("response", JSONObject().put("content", message.content.ifBlank { "(empty result)" })),
+                                ),
+                            ),
+                        ),
+                )
+                return@forEach
+            }
+            val role = if (message.role == Role.ASSISTANT) "model" else "user"
+            val parts = JSONArray()
+            val text = message.textLikeContentProvided()
+            if (text.isNotBlank()) parts.put(JSONObject().put("text", text))
+            if (message.role == Role.USER) {
+                message.attachments.forEach { attachment ->
+                    val mime = when (attachment.kind) {
+                        AttachmentKind.IMAGE -> attachment.mime.ifBlank { "image/jpeg" }
+                        AttachmentKind.PDF -> "application/pdf"
+                        else -> null
+                    } ?: return@forEach
+                    val bytes = when (attachment.kind) {
+                        AttachmentKind.IMAGE -> attachment.imageBytes()
+                        AttachmentKind.PDF -> attachment.pdfBytes()
+                        else -> null
+                    } ?: return@forEach
+                    parts.put(
+                        JSONObject().put(
+                            "inline_data",
+                            JSONObject()
+                                .put("mime_type", mime)
+                                .put("data", Base64.getEncoder().encodeToString(bytes)),
+                        ),
+                    )
+                }
+            }
+            if (message.role == Role.ASSISTANT) {
+                message.toolCalls.forEach { call ->
+                    val args = runCatching { JSONObject(call.arguments.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+                    parts.put(
+                        JSONObject().put(
+                            "functionCall",
+                            JSONObject().put("name", call.name).put("args", args),
+                        ),
+                    )
+                }
+            }
+            if (parts.length() > 0) {
+                contents.put(JSONObject().put("role", role).put("parts", parts))
+            }
         }
         val body = JSONObject()
             .put("contents", contents)
@@ -51,9 +104,19 @@ class GeminiProvider(private val client: OkHttpClient) : ChatProvider {
                 JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))),
             )
         }
-        if (request.webSearchEnabled) {
-            body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+        val tools = JSONArray()
+        if (request.tools.isNotEmpty()) {
+            tools.put(
+                JSONObject().put(
+                    "functionDeclarations",
+                    JSONArray().apply { request.tools.forEach { put(it.toGeminiFunctionDeclaration()) } },
+                ),
+            )
         }
+        if (request.webSearchEnabled) {
+            tools.put(JSONObject().put("google_search", JSONObject()))
+        }
+        if (tools.length() > 0) body.put("tools", tools)
         return body
     }
 
@@ -100,6 +163,17 @@ class GeminiProvider(private val client: OkHttpClient) : ChatProvider {
         if (parts != null) {
             for (i in 0 until parts.length()) {
                 val part = parts.optJSONObject(i) ?: continue
+                val functionCall = part.optJSONObject("functionCall")
+                if (functionCall != null) {
+                    val name = functionCall.optText("name")
+                    if (name.isNotBlank()) {
+                        val args = functionCall.optJSONObject("args")?.toString() ?: "{}"
+                        events += ProviderEvent.ToolCallRequested(
+                            ToolCall(id = UUID.randomUUID().toString(), name = name, arguments = args),
+                        )
+                    }
+                    continue
+                }
                 val text = part.optText("text")
                 if (text.isEmpty()) continue
                 if (part.optBoolean("thought", false)) {

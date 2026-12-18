@@ -39,6 +39,12 @@ class SettingsStore(context: Context) {
             prefs.edit { putBoolean(KEY_WEB_SEARCH, value) }
         }
 
+    var toolsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TOOLS_ENABLED, true)
+        set(value) {
+            prefs.edit { putBoolean(KEY_TOOLS_ENABLED, value) }
+        }
+
     fun secret(provider: ProviderId): String? {
         if (provider == ProviderId.DEMO) return null
         return secrets.get(secretName(provider))?.takeIf { it.isNotBlank() }
@@ -52,6 +58,42 @@ class SettingsStore(context: Context) {
     fun clearSecret(provider: ProviderId): Boolean {
         if (provider == ProviderId.DEMO) return true
         return secrets.remove(secretName(provider))
+    }
+
+    // ---- GitHub -----------------------------------------------------------
+
+    val githubConnected: Boolean
+        get() = secrets.contains(SECRET_GITHUB_TOKEN)
+
+    val githubLogin: String?
+        get() = prefs.getString(KEY_GITHUB_LOGIN, null)?.takeIf { it.isNotBlank() }
+
+    val githubName: String?
+        get() = prefs.getString(KEY_GITHUB_NAME, null)?.takeIf { it.isNotBlank() }
+
+    var githubToolsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_GITHUB_TOOLS, true)
+        set(value) {
+            prefs.edit { putBoolean(KEY_GITHUB_TOOLS, value) }
+        }
+
+    fun githubToken(): String? = secrets.get(SECRET_GITHUB_TOKEN)?.takeIf { it.isNotBlank() }
+
+    fun saveGitHubAccount(token: String, user: GitHubUser): Boolean {
+        if (!secrets.put(SECRET_GITHUB_TOKEN, token.trim())) return false
+        prefs.edit {
+            putString(KEY_GITHUB_LOGIN, user.login)
+            putString(KEY_GITHUB_NAME, user.name)
+        }
+        return true
+    }
+
+    fun clearGitHub(): Boolean {
+        prefs.edit {
+            remove(KEY_GITHUB_LOGIN)
+            remove(KEY_GITHUB_NAME)
+        }
+        return secrets.remove(SECRET_GITHUB_TOKEN)
     }
 
     // ---- Paired desktop bridge -------------------------------------------
@@ -119,5 +161,10 @@ class SettingsStore(context: Context) {
         private const val KEY_DESKTOP_URL = "desktop_url"
         private const val KEY_DESKTOP_TOOLS = "desktop_tools_enabled"
         private const val KEY_WEB_SEARCH = "web_search_enabled"
+        private const val KEY_TOOLS_ENABLED = "tools_enabled"
+        private const val SECRET_GITHUB_TOKEN = "github_token"
+        private const val KEY_GITHUB_LOGIN = "github_login"
+        private const val KEY_GITHUB_NAME = "github_name"
+        private const val KEY_GITHUB_TOOLS = "github_tools_enabled"
     }
 }

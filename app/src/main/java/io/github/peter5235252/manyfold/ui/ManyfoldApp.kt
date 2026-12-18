@@ -9,6 +9,7 @@ import io.github.peter5235252.manyfold.ui.chat.HistorySheet
 import io.github.peter5235252.manyfold.ui.chat.ModelPickerSheet
 import io.github.peter5235252.manyfold.ui.desktop.DesktopScreen
 import io.github.peter5235252.manyfold.ui.desktop.QrScannerScreen
+import io.github.peter5235252.manyfold.ui.github.GitHubScreen
 import io.github.peter5235252.manyfold.ui.settings.SettingsScreen
 
 @Composable
@@ -20,6 +21,13 @@ fun ManyfoldApp(viewModel: ChatViewModel) {
     }
     BackHandler(enabled = state.screen == Screen.DESKTOP) {
         viewModel.closeDesktop()
+    }
+    BackHandler(enabled = state.screen == Screen.GITHUB) {
+        when {
+            state.githubDetail != null -> viewModel.closeGitHubDetail()
+            state.githubSelectedRepo != null -> viewModel.closeGitHubRepo()
+            else -> viewModel.closeGitHub()
+        }
     }
 
     when (state.screen) {
@@ -36,13 +44,17 @@ fun ManyfoldApp(viewModel: ChatViewModel) {
             onDismissBanner = viewModel::dismissBanner,
             onApproveCommand = viewModel::approveCommand,
             onCancelCommand = viewModel::cancelCommand,
+            onAttachFiles = viewModel::addAttachments,
+            onRemoveAttachment = viewModel::removePendingAttachment,
         )
 
         Screen.SETTINGS -> SettingsScreen(
             state = state,
             onBack = viewModel::closeSettings,
             onOpenDesktop = viewModel::openDesktop,
+            onOpenGitHub = viewModel::openGitHub,
             onToggleWebSearch = viewModel::setWebSearchEnabled,
+            onToggleTools = viewModel::setToolsEnabled,
             onSaveKey = viewModel::saveKey,
             onClearKey = viewModel::clearKey,
             onSaveLocal = viewModel::saveLocalSettings,
@@ -58,6 +70,21 @@ fun ManyfoldApp(viewModel: ChatViewModel) {
             onTestConnection = viewModel::testDesktopConnection,
             onForget = viewModel::forgetDesktop,
             onClearMessages = viewModel::clearDesktopMessages,
+        )
+
+        Screen.GITHUB -> GitHubScreen(
+            state = state,
+            onBack = viewModel::closeGitHub,
+            onConnect = viewModel::connectGitHub,
+            onDisconnect = viewModel::disconnectGitHub,
+            onRefresh = viewModel::refreshGitHubRepos,
+            onOpenRepo = viewModel::openGitHubRepo,
+            onCloseRepo = viewModel::closeGitHubRepo,
+            onOpenIssue = viewModel::openGitHubIssue,
+            onCloseDetail = viewModel::closeGitHubDetail,
+            onAttachRepo = viewModel::attachGitHubRepoContext,
+            onAttachDetail = viewModel::attachGitHubDetailContext,
+            onToggleGitHubTools = viewModel::setGitHubToolsEnabled,
         )
     }
 

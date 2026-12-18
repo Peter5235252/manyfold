@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -182,5 +183,65 @@ fun TerminalBadge(
             fontSize = (size.value * 0.36f).sp,
             lineHeight = (size.value * 0.42f).sp,
         )
+    }
+}
+
+/** Tinted badge with a simple git-branch glyph. */
+@Composable
+fun GitHubBadge(
+    modifier: Modifier = Modifier,
+    size: Dp = 28.dp,
+    container: Color = MaterialTheme.colorScheme.tertiaryContainer,
+    tint: Color = MaterialTheme.colorScheme.onTertiaryContainer,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .background(container, RoundedCornerShape(size * 0.30f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        GitHubGlyph(modifier = Modifier.size(size * 0.58f), color = tint)
+    }
+}
+
+@Composable
+fun GitHubGlyph(modifier: Modifier = Modifier, color: Color) {
+    Canvas(modifier = modifier) {
+        val stroke = 1.6.dp.toPx()
+        val r = size.minDimension * 0.11f
+        val leftX = size.width * 0.26f
+        val rightX = size.width * 0.74f
+        val topY = size.height * 0.24f
+        val midY = size.height * 0.52f
+        val bottomY = size.height * 0.78f
+        drawLine(color, Offset(leftX, topY), Offset(leftX, bottomY), strokeWidth = stroke)
+        drawLine(color, Offset(leftX, midY), Offset(rightX, midY), strokeWidth = stroke)
+        drawLine(color, Offset(rightX, midY), Offset(rightX, topY + size.height * 0.06f), strokeWidth = stroke)
+        drawCircle(color, radius = r, center = Offset(leftX, topY))
+        drawCircle(color, radius = r, center = Offset(leftX, bottomY))
+        drawCircle(color, radius = r, center = Offset(rightX, topY + size.height * 0.06f))
+    }
+}
+
+@Composable
+fun PaperclipGlyph(modifier: Modifier = Modifier, color: Color) {
+    Canvas(modifier = modifier) {
+        val stroke = 1.8.dp.toPx()
+        rotate(degrees = -38f, pivot = Offset(size.width / 2f, size.height / 2f)) {
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(size.width * 0.34f, size.height * 0.10f),
+                size = Size(size.width * 0.32f, size.height * 0.78f),
+                cornerRadius = CornerRadius(size.width * 0.17f, size.width * 0.17f),
+                style = Stroke(stroke),
+            )
+            drawLine(
+                color = color,
+                start = Offset(size.width * 0.50f, size.height * 0.27f),
+                end = Offset(size.width * 0.50f, size.height * 0.72f),
+                strokeWidth = stroke,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+        }
     }
 }

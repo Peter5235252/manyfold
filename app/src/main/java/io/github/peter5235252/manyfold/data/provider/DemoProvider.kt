@@ -2,6 +2,7 @@ package io.github.peter5235252.manyfold.data.provider
 
 import io.github.peter5235252.manyfold.data.Role
 import io.github.peter5235252.manyfold.data.SearchSource
+import io.github.peter5235252.manyfold.data.ToolCall
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -32,6 +33,27 @@ class DemoProvider : ChatProvider {
                     "Approve the command to run it."
                 emitChunks(text, 7, 16) { emit(ProviderEvent.TextDelta(it)) }
             }
+            emit(ProviderEvent.Done)
+            return@flow
+        }
+
+        val last = request.messages.lastOrNull()
+        if (last?.role == Role.TOOL && !last.toolCallId.isNullOrBlank()) {
+            emitChunks("Offline demo: tool result received.\n\n${last.content.take(600)}", 10, 12) {
+                emit(ProviderEvent.TextDelta(it))
+            }
+            emit(ProviderEvent.Done)
+            return@flow
+        }
+        if (request.tools.isNotEmpty() && last?.content?.contains("demo tool", ignoreCase = true) == true) {
+            val tool = request.tools.first()
+            val args = when (tool.name) {
+                "github_search_repos" -> """{"query":"manyfold"}"""
+                "fetch_url" -> """{"url":"https://example.com"}"""
+                else -> "{}"
+            }
+            emitChunks("Calling the demo tool…", 6, 12) { emit(ProviderEvent.TextDelta(it)) }
+            emit(ProviderEvent.ToolCallRequested(ToolCall(id = "demo_call_1", name = tool.name, arguments = args)))
             emit(ProviderEvent.Done)
             return@flow
         }

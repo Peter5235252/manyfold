@@ -35,13 +35,14 @@ class ConversationStore(context: Context) {
                 // Never persist an empty streaming placeholder.
                 conversation.copy(
                     messages = conversation.messages.filterNot {
-                        it.role == Role.ASSISTANT && it.content.isEmpty() && it.reasoning.isEmpty()
+                        it.role == Role.ASSISTANT && it.content.isEmpty() && it.reasoning.isEmpty() &&
+                            it.toolCalls.isEmpty()
                     },
                 )
             }
             .filter { it.messages.isNotEmpty() }
 
-        val root = JSONObject().put("version", 1).put(
+        val root = JSONObject().put("version", 2).put(
             "conversations",
             JSONArray().apply { trimmed.forEach { put(it.toJson()) } },
         )
@@ -76,6 +77,38 @@ class ConversationStore(context: Context) {
                             .put("isError", message.isError)
                             .put("toolName", message.toolName ?: JSONObject.NULL)
                             .put("exitCode", message.exitCode ?: JSONObject.NULL)
+                            .put("toolCallId", message.toolCallId ?: JSONObject.NULL)
+                            .put(
+                                "toolCalls",
+                                JSONArray().apply {
+                                    message.toolCalls.forEach { call ->
+                                        put(
+                                            JSONObject()
+                                                .put("id", call.id)
+                                                .put("name", call.name)
+                                                .put("arguments", call.arguments),
+                                        )
+                                    }
+                                },
+                            )
+                            .put(
+                                "attachments",
+                                JSONArray().apply {
+                                    message.attachments.forEach { attachment ->
+                                        put(
+                                            JSONObject()
+                                                .put("id", attachment.id)
+                                                .put("name", attachment.name)
+                                                .put("mime", attachment.mime)
+                                                .put("sizeBytes", attachment.sizeBytes)
+                                                .put("kind", attachment.kind.name)
+                                                .put("localPath", attachment.localPath)
+                                                .put("previewPath", attachment.previewPath ?: JSONObject.NULL)
+                                                .put("pageCount", attachment.pageCount ?: JSONObject.NULL),
+                                        )
+                                    }
+                                },
+                            )
                             .put("searchQueries", JSONArray(message.searchQueries))
                             .put(
                                 "sources",
@@ -112,7 +145,8 @@ class ConversationStore(context: Context) {
                 // on load; new streams are fixed at the parser.
                 val content = sanitizeLegacyNullSpam(m.optText("content"))
                 val reasoning = sanitizeLegacyNullSpam(m.optText("reasoning"))
-                if (role == Role.ASSISTANT && content.isEmpty() && reasoning.isEmpty()) continue
+                val toolCalls = m.optJSONArray("toolCalls")?.length() ?: 0
+                if (role == Role.ASSISTANT && content.isEmpty() && reasoning.isEmpty() && toolCalls == 0) continue
                 add(
                     ChatMessage(
                         id = m.optText("id").ifBlank { "${id}_$i" },
@@ -124,6 +158,43 @@ class ConversationStore(context: Context) {
                         isError = m.optBoolean("isError", false),
                         toolName = m.optText("toolName").takeIf { it.isNotBlank() },
                         exitCode = if (m.isNull("exitCode")) null else m.optInt("exitCode"),
+                        toolCallId = m.optText("toolCallId").takeIf { it.isNotBlank() },
+                        toolCalls = m.optJSONArray("toolCalls")?.let { array ->
+                            buildList {
+                                for (c in 0 until array.length()) {
+                                    val call = array.optJSONObject(c) ?: continue
+                                    val id = call.optText("id")
+                                    val name = call.optText("name")
+                                    if (id.isBlank() || name.isBlank()) continue
+                                    add(ToolCall(id = id, name = name, arguments = call.optText("arguments")))
+                                }
+                            }
+                        }.orEmpty(),
+                        attachments = m.optJSONArray("attachments")?.let { array ->
+                            buildList {
+                                for (a in 0 until array.length()) {
+                                    val obj = array.optJSONObject(a) ?: continue
+                                    val id = obj.optText("id")
+                                    val localPath = obj.optText("localPath")
+                                    if (id.isBlank() || localPath.isBlank()) continue
+                                    val kind = runCatching {
+                                        AttachmentKind.valueOf(obj.optText("kind"))
+                                    }.getOrDefault(AttachmentKind.TEXT)
+                                    add(
+                                        Attachment(
+                                            id = id,
+                                            name = obj.optText("name").ifBlank { "Attachment" },
+                                            mime = obj.optText("mime"),
+                                            sizeBytes = obj.optLong("sizeBytes", 0L),
+                                            kind = kind,
+                                            localPath = localPath,
+                                            previewPath = obj.optText("previewPath").takeIf { it.isNotBlank() },
+                                            pageCount = if (obj.isNull("pageCount")) null else obj.optInt("pageCount"),
+                                        ),
+                                    )
+                                }
+                            }
+                        }.orEmpty(),
                         searchQueries = m.optJSONArray("searchQueries")?.let { array ->
                             buildList {
                                 for (q in 0 until array.length()) {

@@ -1,9 +1,13 @@
 package io.github.peter5235252.manyfold.data.provider
 
+import io.github.peter5235252.manyfold.data.AttachmentKind
 import io.github.peter5235252.manyfold.data.Role
 import io.github.peter5235252.manyfold.data.SearchSource
+import io.github.peter5235252.manyfold.data.ToolCall
 import io.github.peter5235252.manyfold.data.optText
+import io.github.peter5235252.manyfold.data.toAnthropicTool
 import io.github.peter5235252.manyfold.data.providerContent
+import java.util.Base64
 import kotlinx.coroutines.flow.Flow
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -14,7 +18,13 @@ import org.json.JSONObject
 /** Anthropic Messages API adapter (Claude Platform API key). */
 class AnthropicProvider(private val client: OkHttpClient) : ChatProvider {
 
+    private data class PendingTool(val id: String, val name: String, val json: StringBuilder = StringBuilder())
+    private val blockTypes = mutableMapOf<Int, String>()
+    private val pendingTools = mutableMapOf<Int, PendingTool>()
+
     override fun stream(request: ProviderRequest): Flow<ProviderEvent> {
+        blockTypes.clear()
+        pendingTools.clear()
         val key = request.apiKey?.takeIf { it.isNotBlank() }
             ?: throw ProviderException("Anthropic API key is missing. Add it in Settings.")
         val httpRequest = Request.Builder()
@@ -29,14 +39,97 @@ class AnthropicProvider(private val client: OkHttpClient) : ChatProvider {
 
     internal fun buildRequestBody(request: ProviderRequest): JSONObject {
         val messages = JSONArray()
-        request.messages.forEach { message ->
-            val content = message.providerContent()
-            if (content.isBlank()) return@forEach
-            messages.put(
-                JSONObject()
-                    .put("role", if (message.role == Role.ASSISTANT) "assistant" else "user")
-                    .put("content", content),
-            )
+        var i = 0
+        while (i < request.messages.size) {
+            val message = request.messages[i]
+            if (message.role == Role.TOOL && !message.toolCallId.isNullOrBlank()) {
+                val blocks = JSONArray()
+                while (i < request.messages.size) {
+                    val tool = request.messages[i]
+                    if (tool.role != Role.TOOL || tool.toolCallId.isNullOrBlank()) break
+                    blocks.put(
+                        JSONObject()
+                            .put("type", "tool_result")
+                            .put("tool_use_id", tool.toolCallId)
+                            .put("content", tool.content.ifBlank { "(empty result)" })
+                            .put("is_error", tool.isError),
+                    )
+                    i++
+                }
+                messages.put(JSONObject().put("role", "user").put("content", blocks))
+                continue
+            }
+            if (message.role == Role.ASSISTANT && message.toolCalls.isNotEmpty()) {
+                val blocks = JSONArray()
+                if (message.content.isNotBlank()) {
+                    blocks.put(JSONObject().put("type", "text").put("text", message.content))
+                }
+                message.toolCalls.forEach { call ->
+                    val input = runCatching { JSONObject(call.arguments.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+                    blocks.put(
+                        JSONObject()
+                            .put("type", "tool_use")
+                            .put("id", call.id)
+                            .put("name", call.name)
+                            .put("input", input),
+                    )
+                }
+                messages.put(JSONObject().put("role", "assistant").put("content", blocks))
+                i++
+                continue
+            }
+            val text = message.textLikeContentProvided()
+            val media = if (message.role == Role.USER) {
+                message.attachments.filter { it.kind == AttachmentKind.IMAGE || it.kind == AttachmentKind.PDF }
+            } else emptyList()
+            if (media.isEmpty()) {
+                if (text.isNotBlank()) {
+                    messages.put(
+                        JSONObject()
+                            .put("role", if (message.role == Role.ASSISTANT) "assistant" else "user")
+                            .put("content", text),
+                    )
+                }
+            } else {
+                val blocks = JSONArray()
+                if (text.isNotBlank()) blocks.put(JSONObject().put("type", "text").put("text", text))
+                media.forEach { attachment ->
+                    when (attachment.kind) {
+                        AttachmentKind.IMAGE -> attachment.imageBytes()?.let { bytes ->
+                            blocks.put(
+                                JSONObject()
+                                    .put("type", "image")
+                                    .put(
+                                        "source",
+                                        JSONObject()
+                                            .put("type", "base64")
+                                            .put("media_type", attachment.mime.ifBlank { "image/jpeg" })
+                                            .put("data", Base64.getEncoder().encodeToString(bytes)),
+                                    ),
+                            )
+                        }
+                        AttachmentKind.PDF -> attachment.pdfBytes()?.let { bytes ->
+                            blocks.put(
+                                JSONObject()
+                                    .put("type", "document")
+                                    .put(
+                                        "source",
+                                        JSONObject()
+                                            .put("type", "base64")
+                                            .put("media_type", "application/pdf")
+                                            .put("data", Base64.getEncoder().encodeToString(bytes)),
+                                    )
+                                    .put("title", attachment.name),
+                            )
+                        }
+                        else -> Unit
+                    }
+                }
+                if (blocks.length() > 0) {
+                    messages.put(JSONObject().put("role", "user").put("content", blocks))
+                }
+            }
+            i++
         }
         // Thinking/effort defaults are left to the API for v0.1. max_tokens is
         // required by the Messages API and kept modest for predictable cost.
@@ -46,17 +139,17 @@ class AnthropicProvider(private val client: OkHttpClient) : ChatProvider {
             .put("stream", true)
             .put("messages", messages)
         request.systemPrompt?.takeIf { it.isNotBlank() }?.let { body.put("system", it) }
+        val tools = JSONArray()
+        request.tools.forEach { tools.put(it.toAnthropicTool()) }
         if (request.webSearchEnabled) {
-            body.put(
-                "tools",
-                JSONArray().put(
-                    JSONObject()
-                        .put("type", "web_search_20250305")
-                        .put("name", "web_search")
-                        .put("max_uses", 4),
-                ),
+            tools.put(
+                JSONObject()
+                    .put("type", "web_search_20250305")
+                    .put("name", "web_search")
+                    .put("max_uses", 4),
             )
         }
+        if (tools.length() > 0) body.put("tools", tools)
         return body
     }
 
@@ -66,7 +159,29 @@ class AnthropicProvider(private val client: OkHttpClient) : ChatProvider {
         return when (type) {
             "content_block_start" -> parseContentBlockStart(json)
             "content_block_delta" -> parseContentBlockDelta(json)
-            "message_stop" -> listOf(ProviderEvent.Done)
+            "content_block_stop" -> {
+                val index = json.optInt("index", -1)
+                val pending = pendingTools.remove(index)
+                if (pending != null) {
+                    val args = pending.json.toString().trim().ifBlank { "{}" }
+                    val safeJson = runCatching { JSONObject(args).toString() }.getOrDefault("{}")
+                    listOf(
+                        ProviderEvent.ToolCallRequested(
+                            ToolCall(id = pending.id, name = pending.name, arguments = safeJson),
+                        ),
+                    )
+                } else emptyList()
+            }
+            "message_stop" -> {
+                val remaining = pendingTools.values.map { pending ->
+                    val safeJson = runCatching {
+                        JSONObject(pending.json.toString().trim().ifBlank { "{}" }).toString()
+                    }.getOrDefault("{}")
+                    ProviderEvent.ToolCallRequested(ToolCall(pending.id, pending.name, safeJson))
+                }
+                pendingTools.clear()
+                remaining + ProviderEvent.Done
+            }
             "error" -> {
                 val message = json.optJSONObject("error")?.optText("message")?.takeIf { it.isNotBlank() }
                     ?: "Anthropic returned an error."
@@ -78,7 +193,20 @@ class AnthropicProvider(private val client: OkHttpClient) : ChatProvider {
 
     private fun parseContentBlockStart(json: JSONObject): List<ProviderEvent> {
         val block = json.optJSONObject("content_block") ?: return emptyList()
-        return when (block.optText("type")) {
+        val index = json.optInt("index", -1)
+        val type = block.optText("type")
+        blockTypes[index] = type
+        if (type == "tool_use") {
+            pendingTools[index] = PendingTool(
+                id = block.optText("id").ifBlank { "tool_$index" },
+                name = block.optText("name"),
+            )
+            block.optJSONObject("input")?.let { initial ->
+                if (initial.length() > 0) pendingTools[index]?.json?.append(initial.toString())
+            }
+            return emptyList()
+        }
+        return when (type) {
             "server_tool_use" -> listOf(ProviderEvent.Search(active = true))
             "web_search_tool_result" -> {
                 val content = block.optJSONArray("content")
@@ -118,9 +246,14 @@ class AnthropicProvider(private val client: OkHttpClient) : ChatProvider {
                 if (thinking.isEmpty()) emptyList() else listOf(ProviderEvent.ReasoningDelta(thinking))
             }
             "input_json_delta" -> {
+                val index = json.optInt("index", -1)
+                val partial = delta.optText("partial_json")
+                if (blockTypes[index] == "tool_use") {
+                    pendingTools[index]?.json?.append(partial)
+                    return emptyList()
+                }
                 // Server tool input arrives as partial JSON. Surface a query as
                 // soon as the fragment happens to be a complete object.
-                val partial = delta.optText("partial_json")
                 val query = runCatching { JSONObject(partial).optText("query") }.getOrNull()
                 if (query.isNullOrBlank()) emptyList()
                 else listOf(ProviderEvent.Search(queries = listOf(query.trim()), active = true))

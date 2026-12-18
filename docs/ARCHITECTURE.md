@@ -93,7 +93,7 @@ Limits: 8 KB request bodies, 4,000-char commands, timeout 1–300 s (default 60)
 Current date and time: Friday, 18 December 2026, 13:00 (afternoon; Europe/Budapest, UTC+01:00).
 ```
 
-The timestamp is truncated to the start of the hour (`now.truncatedTo(ChronoUnit.HOURS)`), so it is byte-stable for an hour and provider prompt caches keep hitting; computing it at request time rolls it over at `14:00` without any timer. It is followed by guidance that the value is authoritative (from the device clock), to treat the date/hour as current, never describe dates on or before today as future events, and not to question or caveat the date/clock unless the user asks about clock reliability, then optional web-search instructions (only when the selected provider/model supports search and the toggle is on) and optional desktop-tool instructions. Adapters place it in OpenAI `instructions`, Anthropic `system`, Gemini `systemInstruction`, and the leading `system` message for DeepSeek/local; the Demo provider ignores it except for detecting desktop mode.
+The timestamp is truncated to the start of the hour (`now.truncatedTo(ChronoUnit.HOURS)`), so it is byte-stable for an hour and provider prompt caches keep hitting; computing it at request time rolls it over at `14:00` without any timer. It is followed by guidance that the value is authoritative (from the device clock), to treat the date/hour as current, never describe dates on or before today as future events, not to question or caveat the date/clock unless the user asks about clock reliability, and a reply-style guardrail to answer directly without straw-man, “what it is not”, or “strip away the hype” framing, then optional web-search instructions (only when the selected provider/model supports search and the toggle is on) and optional desktop-tool instructions. Adapters place it in OpenAI `instructions`, Anthropic `system`, Gemini `systemInstruction`, and the leading `system` message for DeepSeek/local; the Demo provider ignores it except for detecting desktop mode.
 
 ## Web search
 
@@ -115,6 +115,18 @@ Tool-call reliability: `desktop-exec` fences are recognized with `desktop-exec`,
 ## Visual system
 
 The visual refresh is static and dependency-free: full Material 3 surface-container palette, graded `BrandMark`, tinted `ProviderBadge` tiles in the top bar, picker, settings and message labels, gradient user bubbles and send button, soft radial empty-state glow, layered `surfaceContainerLow/High/Highest` cards, terminal/globe/tool badges, richer reasoning cards, Markdown tables/callouts and search cards. No blur, large bitmaps, animated backgrounds or dynamic color are used; streaming still renders one plain `Text`.
+
+## Provider-native tool calling
+
+`ProviderRequest.tools` carries read-only `ToolSpec` definitions. Each adapter maps them to its native schema: OpenAI Responses function tools, Anthropic `tools` (`input_schema`), Gemini `functionDeclarations`, and Chat Completions `tools` for DeepSeek/local. Server-side web search entries are appended alongside client tools when enabled. Adapters emit `ProviderEvent.ToolCallRequested(ToolCall(id, name, arguments))`; `ChatViewModel` runs read-only tools on `Dispatchers.IO` (max 4 tool rounds), appends `Role.TOOL` messages carrying `toolCallId`/`toolName`/`isError`, persists them, and starts a continuation generation. Assistant messages store `toolCalls` and map back to native `function_call` / `tool_use` / `functionCall` / `tool_calls` items; tool results map to `function_call_output` / `tool_result` / `functionResponse` / role `tool`. DeepSeek reasoning is included as `reasoning_content` on tool-call assistant turns. Read-only tools are gated by Settings → Model tools; GitHub tools additionally require a connected account and its toggle. `fetch_url` resolves DNS and rejects loopback/private/link-local/CGNAT/ULA hosts on every redirect. Legacy `desktop-exec` text blocks remain approval-gated and are not sent through native tools.
+
+## Attachments
+
+`AttachmentStore` imports SAF/share URIs into `filesDir/attachments` on IO with per-type caps. Images are sampled with `BitmapFactory` (`inSampleSize`), EXIF-rotated, scaled to ≤1568 px, re-encoded as JPEG (84 quality downward) which strips metadata, and capped at 4 MB. PDFs are capped at 10 MB; `PdfRenderer` records page count and renders a small first-page preview. Office `.docx/.xlsx/.pptx` files are unzipped with size limits and parsed with the platform DOM parser (DTD/external entities disabled) by `OfficeExtractor`; text is capped at 60k chars. Text/code files are capped at 512 KB read and 60k chars. `ChatMessage.attachments` stores metadata/paths in JSON v2; request trimming keeps full files on at most the two newest user turns and ≤12 MB, replacing older files with a marker. Provider mapping: OpenAI `input_image` (data URL) and `input_file` (base64 PDF); Anthropic `image`/`document` base64 blocks; Gemini `inline_data`; DeepSeek/local OpenAI-compatible `image_url` data URLs (PDF pages rendered to JPEG via `PdfRenderer` when unsupported natively); text/Office/GitHub contexts are appended as labelled text for every provider.
+
+## GitHub read-first integration
+
+`GitHubClient` (OkHttp + org.json) implements user/repos/issues/pulls/comments/contents/readme/tree/search/workflow-runs/logs and PR diff calls. `GitHubJson` holds pure parsers for unit tests. Device-flow endpoints (`deviceCode`/`pollDeviceToken`) are implemented for a registered OAuth client ID; the current UI connects with a token validated via `GET /user` and stored encrypted in `SecureKeyStore`. `GitHubScreen` provides account/repo filter, repo README/issues/PRs, issue/PR detail with comments and diff, and attaches repo/issue/PR context into the composer as a `GITHUB` attachment. GitHub read tools are exposed to models through the tool runtime; no write endpoints are called.
 
 ## Canonical types
 
@@ -143,6 +155,8 @@ v0.2 still handles text/reasoning only for provider-native features. Provider co
 All adapters and stored-data readers use `JSONObject.optText(name)` (`data/JsonExt.kt`) instead of `optString`. `org.json`'s `optString` returns the literal text `"null"` for a field whose JSON value is `null`; DeepSeek (and some local servers) send `"content": null` on reasoning deltas and `"reasoning_content": null` on answer deltas. Those literals previously appeared as long `nullnullnull…` prefixes in replies. `ConversationStore` also strips boundary runs of repeated `null` from messages saved by affected builds when loading, leaving ordinary uses of the word “null” intact. Regression tests cover DeepSeek, OpenAI Responses, Anthropic, Gemini and the legacy cleanup.
 
 ## Catalog
+
+`ConversationStore` writes schema version 2 with additive `attachments`, `toolCalls`, and `toolCallId` fields; older v1 files load unchanged.
 
 `ModelCatalog` is a terse bundled snapshot (`AS_OF = 2026-12-18`): `ModelSpec(id, provider, displayName, meta, setup)` and `deprecatedAliases` (`gemini-4-argon → gemini-4-carbon`). The UI shows only name + one short meta line; dates, prices context and release notes live in `docs/MODEL_CATALOG.md`. A signed remote catalog remains planned.
 

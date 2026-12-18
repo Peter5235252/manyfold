@@ -138,4 +138,49 @@ class ProviderParsingTest {
             provider.parseFrame(SseFrame(null, """{"error":{"message":"bad model"}}"""))
         }
     }
+
+    @Test
+    fun `json null stream fields never become reply text`() {
+        val deepSeek = OpenAiCompatibleProvider(client, deepSeek = true)
+        assertEquals(
+            listOf(ProviderEvent.ReasoningDelta("think")),
+            deepSeek.parseFrame(
+                SseFrame(null, """{"choices":[{"delta":{"content":null,"reasoning_content":"think"}}]}"""),
+            ),
+        )
+        assertEquals(
+            listOf(ProviderEvent.TextDelta("answer")),
+            deepSeek.parseFrame(
+                SseFrame(null, """{"choices":[{"delta":{"content":"answer","reasoning_content":null}}]}"""),
+            ),
+        )
+        assertEquals(
+            emptyList<ProviderEvent>(),
+            deepSeek.parseFrame(
+                SseFrame(null, """{"choices":[{"delta":{"content":null,"reasoning_content":null}}]}"""),
+            ),
+        )
+    }
+
+    @Test
+    fun `null fields are ignored by the other adapters too`() {
+        assertEquals(
+            emptyList<ProviderEvent>(),
+            OpenAiProvider(client).parseFrame(
+                SseFrame(null, """{"type":"response.output_text.delta","delta":null}"""),
+            ),
+        )
+        assertEquals(
+            emptyList<ProviderEvent>(),
+            AnthropicProvider(client).parseFrame(
+                SseFrame(null, """{"type":"content_block_start","content_block":{"type":"thinking","thinking":null}}"""),
+            ),
+        )
+        assertEquals(
+            emptyList<ProviderEvent>(),
+            GeminiProvider(client).parseFrame(
+                SseFrame(null, """{"candidates":[{"content":{"parts":[{"text":null}]}}]}"""),
+            ),
+        )
+    }
 }

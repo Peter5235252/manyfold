@@ -1,6 +1,7 @@
 package io.github.peter5235252.manyfold.data.provider
 
 import io.github.peter5235252.manyfold.data.Role
+import io.github.peter5235252.manyfold.data.optText
 import io.github.peter5235252.manyfold.data.providerContent
 import kotlinx.coroutines.flow.Flow
 import okhttp3.OkHttpClient
@@ -55,9 +56,9 @@ class GeminiProvider(private val client: OkHttpClient) : ChatProvider {
     internal fun parseFrame(frame: SseFrame): List<ProviderEvent> {
         val json = parseJsonObject(frame.data) ?: return emptyList()
         json.optJSONObject("error")?.let {
-            throw ProviderException(it.optString("message").takeIf { m -> m.isNotBlank() } ?: "Gemini returned an error.")
+            throw ProviderException(it.optText("message").takeIf { m -> m.isNotBlank() } ?: "Gemini returned an error.")
         }
-        json.optJSONObject("promptFeedback")?.optString("blockReason")?.takeIf { it.isNotBlank() }?.let {
+        json.optJSONObject("promptFeedback")?.optText("blockReason")?.takeIf { it.isNotBlank() }?.let {
             throw ProviderException("Gemini blocked the prompt ($it).")
         }
 
@@ -67,7 +68,7 @@ class GeminiProvider(private val client: OkHttpClient) : ChatProvider {
         if (parts != null) {
             for (i in 0 until parts.length()) {
                 val part = parts.optJSONObject(i) ?: continue
-                val text = part.optString("text")
+                val text = part.optText("text")
                 if (text.isEmpty()) continue
                 if (part.optBoolean("thought", false)) {
                     events += ProviderEvent.ReasoningDelta(text)
@@ -76,7 +77,7 @@ class GeminiProvider(private val client: OkHttpClient) : ChatProvider {
                 }
             }
         }
-        val finishReason = candidate.optString("finishReason")
+        val finishReason = candidate.optText("finishReason")
         if (events.isEmpty() && finishReason.isNotEmpty() && finishReason != "STOP" && finishReason != "MAX_TOKENS") {
             if (finishReason != "FINISH_REASON_UNSPECIFIED") {
                 throw ProviderException("Gemini stopped the response ($finishReason).")

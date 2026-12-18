@@ -3,6 +3,7 @@ package io.github.peter5235252.manyfold.data.provider
 import io.github.peter5235252.manyfold.data.ChatMessage
 import io.github.peter5235252.manyfold.data.Role
 import io.github.peter5235252.manyfold.data.SettingsStore
+import io.github.peter5235252.manyfold.data.optText
 import io.github.peter5235252.manyfold.data.providerContent
 import kotlinx.coroutines.flow.Flow
 import okhttp3.OkHttpClient
@@ -81,16 +82,19 @@ class OpenAiCompatibleProvider(
         if (frame.data == "[DONE]") return listOf(ProviderEvent.Done)
         val json = parseJsonObject(frame.data) ?: return emptyList()
         json.optJSONObject("error")?.let {
-            throw ProviderException(it.optString("message").takeIf { m -> m.isNotBlank() } ?: "Provider returned an error.")
+            throw ProviderException(it.optText("message").takeIf { m -> m.isNotBlank() } ?: "Provider returned an error.")
         }
         val choices = json.optJSONArray("choices") ?: return emptyList()
         if (choices.length() == 0) return emptyList()
         val delta = choices.optJSONObject(0)?.optJSONObject("delta") ?: return emptyList()
 
         val events = ArrayList<ProviderEvent>(2)
-        val reasoning = delta.optString("reasoning_content").ifEmpty { delta.optString("reasoning") }
+        // DeepSeek and several local servers send JSON null for the unused
+        // field (content=null during reasoning, reasoning_content=null during
+        // the answer). optText keeps those nulls out of the reply text.
+        val reasoning = delta.optText("reasoning_content").ifEmpty { delta.optText("reasoning") }
         if (reasoning.isNotEmpty()) events += ProviderEvent.ReasoningDelta(reasoning)
-        val content = delta.optString("content")
+        val content = delta.optText("content")
         if (content.isNotEmpty()) events += ProviderEvent.TextDelta(content)
         return events
     }

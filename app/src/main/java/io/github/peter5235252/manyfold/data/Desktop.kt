@@ -67,16 +67,16 @@ object DesktopPairingCodec {
             ?: throw DesktopException("This QR code is not a Manyfold pairing code.")
         if (json.optInt("v", 0) != 1) throw DesktopException("Unsupported pairing code version.")
 
-        val name = json.optString("name").trim().ifBlank { "Desktop" }.take(64)
-        val token = json.optString("pt")
+        val name = json.optText("name").trim().ifBlank { "Desktop" }.take(64)
+        val token = json.optText("pt")
         if (token.length !in 16..256) throw DesktopException("Pairing code is incomplete.")
-        val fingerprint = json.optString("fp").trim().lowercase()
+        val fingerprint = json.optText("fp").trim().lowercase()
         if (!FINGERPRINT_REGEX.matches(fingerprint)) throw DesktopException("Pairing code has an invalid certificate fingerprint.")
 
         val urlsArray = json.optJSONArray("urls") ?: throw DesktopException("Pairing code has no desktop address.")
         val urls = LinkedHashSet<String>()
         for (i in 0 until minOf(urlsArray.length(), 4)) {
-            val url = normalizeUrl(urlsArray.optString(i))
+            val url = normalizeUrl(if (urlsArray.isNull(i)) "" else urlsArray.optString(i))
             if (url != null) urls += url
         }
         if (urls.isEmpty()) throw DesktopException("Pairing code has no usable HTTPS address.")
@@ -96,16 +96,16 @@ object DesktopPairingCodec {
         val urlsArray = json.optJSONArray("urls") ?: return null
         val urls = LinkedHashSet<String>()
         for (i in 0 until minOf(urlsArray.length(), 4)) {
-            normalizeUrl(urlsArray.optString(i))?.let { urls += it }
+            normalizeUrl(if (urlsArray.isNull(i)) "" else urlsArray.optString(i))?.let { urls += it }
         }
-        val fingerprint = json.optString("fp").lowercase()
-        val token = json.optString("token")
-        val deviceId = json.optString("device_id")
+        val fingerprint = json.optText("fp").lowercase()
+        val token = json.optText("token")
+        val deviceId = json.optText("device_id")
         if (urls.isEmpty() || !FINGERPRINT_REGEX.matches(fingerprint) || token.isBlank() || deviceId.isBlank()) {
             return null
         }
         DesktopPairing(
-            name = json.optString("name").ifBlank { "Desktop" },
+            name = json.optText("name").ifBlank { "Desktop" },
             urls = urls.toList(),
             fingerprint = fingerprint,
             deviceId = deviceId,
@@ -164,7 +164,7 @@ object DesktopClient {
                 // Try the next address (LAN then Tailscale).
             }
         }
-        throw DesktopException("Could not reach ${payload.name}. Check Wi-Fi or Tailscale.")
+        throw DesktopException("Could not reach ${payload.name}. Is the agent running?")
     }
 
     fun exec(pairing: DesktopPairing, command: String, timeoutSeconds: Int = 60): DesktopExecResult {
@@ -179,7 +179,7 @@ object DesktopClient {
                 // Try the next address.
             }
         }
-        throw DesktopException("Could not reach ${pairing.name}.")
+        throw DesktopException("Could not reach ${pairing.name}. Is the agent running?")
     }
 
     fun health(pairing: DesktopPairing) {
@@ -208,7 +208,7 @@ object DesktopClient {
                 // Try the next address.
             }
         }
-        throw DesktopException("Could not reach ${pairing.name}.")
+        throw DesktopException("Could not reach ${pairing.name}. Is the agent running?")
     }
 
     private fun pairAt(url: String, payload: DesktopPairingPayload, deviceName: String): DesktopPairing {
@@ -226,14 +226,14 @@ object DesktopClient {
             }
             val json = parseJson(response.body.string())
                 ?: throw DesktopHttpException("Unexpected response from desktop.", 0)
-            val token = json.optString("token")
-            val deviceId = json.optString("device_id")
+            val token = json.optText("token")
+            val deviceId = json.optText("device_id")
             if (token.length < 20 || deviceId.isBlank()) {
                 throw DesktopHttpException("Desktop returned an incomplete pairing.", 0)
             }
             val neighbors = (listOf(url) + payload.urls.filterNot { it == url }).distinct()
             return DesktopPairing(
-                name = json.optString("desktop_name").trim().ifBlank { payload.name }.take(64),
+                name = json.optText("desktop_name").trim().ifBlank { payload.name }.take(64),
                 urls = neighbors,
                 fingerprint = payload.fingerprint,
                 deviceId = deviceId,
@@ -267,8 +267,8 @@ object DesktopClient {
             }
             val json = parseJson(response.body.string())
                 ?: throw DesktopHttpException("Unexpected response from desktop.", 0)
-            val stdout = json.optString("stdout")
-            val stderr = json.optString("stderr")
+            val stdout = json.optText("stdout")
+            val stderr = json.optText("stderr")
             val timedOut = json.optBoolean("timed_out", false)
             val combined = buildString {
                 if (stdout.isNotBlank()) append(stdout.trimEnd())
@@ -341,7 +341,7 @@ object DesktopClient {
 
     private fun errorMessage(response: okhttp3.Response, fallback: String): String {
         val raw = runCatching { response.body.string() }.getOrDefault("")
-        val message = runCatching { JSONObject(raw).optString("error") }.getOrNull()
+        val message = runCatching { JSONObject(raw).optText("error") }.getOrNull()
         return message?.takeIf { it.isNotBlank() }?.take(160) ?: fallback
     }
 

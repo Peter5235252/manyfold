@@ -2,6 +2,7 @@ package io.github.peter5235252.manyfold.data.provider
 
 import io.github.peter5235252.manyfold.data.ChatMessage
 import io.github.peter5235252.manyfold.data.ModelSpec
+import io.github.peter5235252.manyfold.data.optText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -146,11 +147,11 @@ internal fun extractErrorDetail(raw: String): String? {
     if (raw.isBlank()) return null
     val json = runCatching { JSONObject(raw) }.getOrNull() ?: return null
     val candidates = sequenceOf(
-        json.optJSONObject("error")?.optString("message"),
-        json.optString("error").takeIf { it.isNotBlank() && !it.startsWith('{') },
-        json.optJSONObject("response")?.optJSONObject("error")?.optString("message"),
-        json.optString("message"),
-        json.optString("detail"),
+        json.optJSONObject("error")?.optText("message"),
+        json.optText("error").takeIf { it.isNotBlank() && !it.startsWith('{') },
+        json.optJSONObject("response")?.optJSONObject("error")?.optText("message"),
+        json.optText("message"),
+        json.optText("detail"),
     )
     return candidates.firstOrNull { !it.isNullOrBlank() }
         ?.replace(Regex("\\s+"), " ")

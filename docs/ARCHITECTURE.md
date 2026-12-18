@@ -97,6 +97,10 @@ v0.2 still handles text/reasoning only for provider-native features. Provider co
 | Local | `<base>/v1/chat/completions` | leading `system` message | role `user`, prefixed content |
 | Demo | none | detects `desktop-exec` in prompt | emits `uname -sm`, then acknowledges a TOOL result |
 
+### Stream-field null safety
+
+All adapters and stored-data readers use `JSONObject.optText(name)` (`data/JsonExt.kt`) instead of `optString`. `org.json`'s `optString` returns the literal text `"null"` for a field whose JSON value is `null`; DeepSeek (and some local servers) send `"content": null` on reasoning deltas and `"reasoning_content": null` on answer deltas. Those literals previously appeared as long `nullnullnull…` prefixes in replies. `ConversationStore` also strips boundary runs of repeated `null` from messages saved by affected builds when loading, leaving ordinary uses of the word “null” intact. Regression tests cover DeepSeek, OpenAI Responses, Anthropic, Gemini and the legacy cleanup.
+
 ## Catalog
 
 `ModelCatalog` is a terse bundled snapshot (`AS_OF = 2026-12-18`): `ModelSpec(id, provider, displayName, meta, setup)` and `deprecatedAliases` (`gemini-4-argon → gemini-4-carbon`). The UI shows only name + one short meta line; dates, prices context and release notes live in `docs/MODEL_CATALOG.md`. A signed remote catalog remains planned.

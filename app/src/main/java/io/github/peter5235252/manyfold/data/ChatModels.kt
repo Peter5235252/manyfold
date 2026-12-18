@@ -39,3 +39,16 @@ fun ChatMessage.providerContent(): String =
     } else {
         content
     }
+
+private val LEADING_NULL_SPAM = Regex("^(?:null){2,}")
+private val TRAILING_NULL_SPAM = Regex("(?:null){2,}$")
+
+/**
+ * Removes runs of literal "null" text injected at the edges of saved replies by
+ * builds before the null-safe stream parser. Only boundary runs of two or more
+ * are touched, so ordinary text containing the word "null" is preserved.
+ */
+fun sanitizeLegacyNullSpam(text: String): String {
+    if (text.isEmpty() || !text.contains("null")) return text
+    return text.replace(LEADING_NULL_SPAM, "").replace(TRAILING_NULL_SPAM, "")
+}

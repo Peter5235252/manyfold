@@ -1,6 +1,7 @@
 package io.github.peter5235252.manyfold.data.provider
 
 import io.github.peter5235252.manyfold.data.Role
+import io.github.peter5235252.manyfold.data.optText
 import io.github.peter5235252.manyfold.data.providerContent
 import kotlinx.coroutines.flow.Flow
 import okhttp3.OkHttpClient
@@ -49,14 +50,14 @@ class OpenAiProvider(private val client: OkHttpClient) : ChatProvider {
     internal fun parseFrame(frame: SseFrame): List<ProviderEvent> {
         if (frame.data == "[DONE]") return listOf(ProviderEvent.Done)
         val json = parseJsonObject(frame.data) ?: return emptyList()
-        val type = json.optString("type").ifEmpty { frame.event.orEmpty() }
+        val type = json.optText("type").ifEmpty { frame.event.orEmpty() }
         return when (type) {
             "response.output_text.delta" -> {
-                val delta = json.optString("delta")
+                val delta = json.optText("delta")
                 if (delta.isEmpty()) emptyList() else listOf(ProviderEvent.TextDelta(delta))
             }
             "response.reasoning_summary_text.delta", "response.reasoning_text.delta" -> {
-                val delta = json.optString("delta")
+                val delta = json.optText("delta")
                 if (delta.isEmpty()) emptyList() else listOf(ProviderEvent.ReasoningDelta(delta))
             }
             "response.completed", "response.incomplete" -> listOf(ProviderEvent.Done)
@@ -68,9 +69,9 @@ class OpenAiProvider(private val client: OkHttpClient) : ChatProvider {
     private fun errorMessage(json: JSONObject): String {
         val nested = json.optJSONObject("response")?.optJSONObject("error")
         val direct = json.optJSONObject("error")
-        return nested?.optString("message")?.takeIf { it.isNotBlank() }
-            ?: direct?.optString("message")?.takeIf { it.isNotBlank() }
-            ?: json.optString("message").takeIf { it.isNotBlank() }
+        return nested?.optText("message")?.takeIf { it.isNotBlank() }
+            ?: direct?.optText("message")?.takeIf { it.isNotBlank() }
+            ?: json.optText("message").takeIf { it.isNotBlank() }
             ?: "OpenAI returned an error."
     }
 

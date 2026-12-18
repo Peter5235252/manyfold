@@ -82,30 +82,33 @@ class ConversationStore(context: Context) {
         )
 
     private fun parseConversation(obj: JSONObject): Conversation? {
-        val id = obj.optString("id").takeIf { it.isNotBlank() } ?: return null
+        val id = obj.optText("id").takeIf { it.isNotBlank() } ?: return null
         val messagesArray = obj.optJSONArray("messages") ?: JSONArray()
         val messages = buildList {
             for (i in 0 until messagesArray.length()) {
                 val m = messagesArray.optJSONObject(i) ?: continue
-                val legacyRole = m.optString("role")
+                val legacyRole = m.optText("role")
                 val role = when (legacyRole) {
                     "TOOL" -> Role.TOOL
                     "ASSISTANT" -> Role.ASSISTANT
                     else -> Role.USER // USER and any unknown legacy value
                 }
-                val content = m.optString("content")
-                val reasoning = m.optString("reasoning")
+                // Old builds appended the literal text "null" for JSON null
+                // stream fields (notably DeepSeek). Clean saved messages once
+                // on load; new streams are fixed at the parser.
+                val content = sanitizeLegacyNullSpam(m.optText("content"))
+                val reasoning = sanitizeLegacyNullSpam(m.optText("reasoning"))
                 if (role == Role.ASSISTANT && content.isEmpty() && reasoning.isEmpty()) continue
                 add(
                     ChatMessage(
-                        id = m.optString("id").ifBlank { "${id}_$i" },
+                        id = m.optText("id").ifBlank { "${id}_$i" },
                         role = role,
                         content = content,
                         reasoning = reasoning,
-                        modelId = m.optString("modelId"),
+                        modelId = m.optText("modelId"),
                         createdAt = m.optLong("createdAt", 0L),
                         isError = m.optBoolean("isError", false),
-                        toolName = if (m.isNull("toolName")) null else m.optString("toolName").takeIf { it.isNotBlank() },
+                        toolName = m.optText("toolName").takeIf { it.isNotBlank() },
                         exitCode = if (m.isNull("exitCode")) null else m.optInt("exitCode"),
                     ),
                 )
@@ -114,8 +117,8 @@ class ConversationStore(context: Context) {
         if (messages.isEmpty()) return null
         return Conversation(
             id = id,
-            title = obj.optString("title", "Untitled"),
-            modelId = obj.optString("modelId", ModelCatalog.DEFAULT_MODEL_ID),
+            title = obj.optText("title").ifBlank { "Untitled" },
+            modelId = obj.optText("modelId").ifBlank { ModelCatalog.DEFAULT_MODEL_ID },
             messages = messages,
             updatedAt = obj.optLong("updatedAt", 0L),
         )

@@ -1,6 +1,7 @@
 package io.github.peter5235252.manyfold.data.provider
 
 import io.github.peter5235252.manyfold.data.Role
+import io.github.peter5235252.manyfold.data.optText
 import io.github.peter5235252.manyfold.data.providerContent
 import kotlinx.coroutines.flow.Flow
 import okhttp3.OkHttpClient
@@ -49,24 +50,24 @@ class AnthropicProvider(private val client: OkHttpClient) : ChatProvider {
 
     internal fun parseFrame(frame: SseFrame): List<ProviderEvent> {
         val json = parseJsonObject(frame.data) ?: return emptyList()
-        val type = json.optString("type").ifEmpty { frame.event.orEmpty() }
+        val type = json.optText("type").ifEmpty { frame.event.orEmpty() }
         return when (type) {
             "content_block_start" -> {
                 val block = json.optJSONObject("content_block") ?: return emptyList()
-                val initial = block.optString("text").ifEmpty { block.optString("thinking") }
+                val initial = block.optText("text").ifEmpty { block.optText("thinking") }
                 if (initial.isEmpty()) emptyList()
-                else if (block.optString("type") == "thinking") listOf(ProviderEvent.ReasoningDelta(initial))
+                else if (block.optText("type") == "thinking") listOf(ProviderEvent.ReasoningDelta(initial))
                 else listOf(ProviderEvent.TextDelta(initial))
             }
             "content_block_delta" -> {
                 val delta = json.optJSONObject("delta") ?: return emptyList()
-                when (delta.optString("type")) {
+                when (delta.optText("type")) {
                     "text_delta" -> {
-                        val text = delta.optString("text")
+                        val text = delta.optText("text")
                         if (text.isEmpty()) emptyList() else listOf(ProviderEvent.TextDelta(text))
                     }
                     "thinking_delta" -> {
-                        val thinking = delta.optString("thinking")
+                        val thinking = delta.optText("thinking")
                         if (thinking.isEmpty()) emptyList() else listOf(ProviderEvent.ReasoningDelta(thinking))
                     }
                     else -> emptyList() // signature_delta, input_json_delta: not used in v0.1
@@ -74,7 +75,7 @@ class AnthropicProvider(private val client: OkHttpClient) : ChatProvider {
             }
             "message_stop" -> listOf(ProviderEvent.Done)
             "error" -> {
-                val message = json.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
+                val message = json.optJSONObject("error")?.optText("message")?.takeIf { it.isNotBlank() }
                     ?: "Anthropic returned an error."
                 throw ProviderException(message)
             }

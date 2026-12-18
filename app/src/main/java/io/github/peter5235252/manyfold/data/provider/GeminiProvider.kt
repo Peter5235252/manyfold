@@ -1,0 +1,78 @@
+package io.github.peter5235252.manyfold.data.provider
+
+import io.github.peter5235252.manyfold.data.Role
+import kotlinx.coroutines.flow.Flow
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Google Gemini API adapter using streamGenerateContent?alt=sse. */
+class GeminiProvider(private val client: OkHttpClient) : ChatProvider {
+
+    override fun stream(request: ProviderRequest): Flow<ProviderEvent> {
+        val key = request.apiKey?.takeIf { it.isNotBlank() }
+            ?: throw ProviderException("Gemini API key is missing. Add it in Settings.")
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/" +
+            "${request.model.id}:streamGenerateContent?alt=sse"
+        val httpRequest = Request.Builder()
+            .url(url)
+            .header("x-goog-api-key", key)
+            .header("Accept", "text/event-stream")
+            .post(buildRequestBody(request).toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        return sseFlow(client, httpRequest, ::parseFrame)
+    }
+
+    internal fun buildRequestBody(request: ProviderRequest): JSONObject {
+        val contents = JSONArray()
+        request.messages.forEach { message ->
+            if (message.content.isBlank()) return@forEach
+            contents.put(
+                JSONObject()
+                    .put("role", if (message.role == Role.USER) "user" else "model")
+                    .put(
+                        "parts",
+                        JSONArray().put(JSONObject().put("text", message.content)),
+                    ),
+            )
+        }
+        return JSONObject()
+            .put("contents", contents)
+            .put("generationConfig", JSONObject().put("maxOutputTokens", 4096))
+    }
+
+    internal fun parseFrame(frame: SseFrame): List<ProviderEvent> {
+        val json = parseJsonObject(frame.data) ?: return emptyList()
+        json.optJSONObject("error")?.let {
+            throw ProviderException(it.optString("message").takeIf { m -> m.isNotBlank() } ?: "Gemini returned an error.")
+        }
+        json.optJSONObject("promptFeedback")?.optString("blockReason")?.takeIf { it.isNotBlank() }?.let {
+            throw ProviderException("Gemini blocked the prompt ($it).")
+        }
+
+        val candidate = json.optJSONArray("candidates")?.optJSONObject(0) ?: return emptyList()
+        val events = ArrayList<ProviderEvent>(2)
+        val parts = candidate.optJSONObject("content")?.optJSONArray("parts")
+        if (parts != null) {
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                val text = part.optString("text")
+                if (text.isEmpty()) continue
+                if (part.optBoolean("thought", false)) {
+                    events += ProviderEvent.ReasoningDelta(text)
+                } else {
+                    events += ProviderEvent.TextDelta(text)
+                }
+            }
+        }
+        val finishReason = candidate.optString("finishReason")
+        if (events.isEmpty() && finishReason.isNotEmpty() && finishReason != "STOP" && finishReason != "MAX_TOKENS") {
+            if (finishReason != "FINISH_REASON_UNSPECIFIED") {
+                throw ProviderException("Gemini stopped the response ($finishReason).")
+            }
+        }
+        return events
+    }
+}

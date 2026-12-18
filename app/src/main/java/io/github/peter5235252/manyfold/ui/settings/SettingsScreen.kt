@@ -1,0 +1,458 @@
+package io.github.peter5235252.manyfold.ui.settings
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import io.github.peter5235252.manyfold.data.ModelCatalog
+import io.github.peter5235252.manyfold.data.ProviderId
+import io.github.peter5235252.manyfold.data.ProviderInfo
+import io.github.peter5235252.manyfold.data.SettingsStore
+import io.github.peter5235252.manyfold.ui.ChatUiState
+import io.github.peter5235252.manyfold.ui.components.BrandMark
+import io.github.peter5235252.manyfold.ui.components.providerColor
+
+@Composable
+fun SettingsScreen(
+    state: ChatUiState,
+    onBack: () -> Unit,
+    onSaveKey: (ProviderId, String) -> Boolean,
+    onClearKey: (ProviderId) -> Unit,
+    onSaveLocal: (String, String, String?) -> Boolean,
+    onClearLocal: () -> Unit,
+) {
+    // Secrets are intentionally held in plain remember (never rememberSaveable),
+    // so unsaved key text cannot end up in the system's saved-instance-state bundle.
+    var openAiInput by remember { mutableStateOf("") }
+    var anthropicInput by remember { mutableStateOf("") }
+    var geminiInput by remember { mutableStateOf("") }
+    var deepSeekInput by remember { mutableStateOf("") }
+    var localUrl by remember { mutableStateOf(state.localBaseUrl) }
+    var localModel by remember { mutableStateOf(state.localModel) }
+    var localToken by remember { mutableStateOf("") }
+    val focusManager = LocalFocusManager.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.size(46.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to chat")
+            }
+            Text("Settings", style = MaterialTheme.typography.titleLarge)
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "privacy") { PrivacyCard() }
+
+            state.settingsError?.let { message ->
+                item(key = "error") { SettingsMessage(message, isError = true) }
+            }
+            state.settingsNotice?.let { message ->
+                item(key = "notice") { SettingsMessage(message, isError = false) }
+            }
+
+            item(key = "openai") {
+                ProviderKeyCard(
+                    provider = ProviderId.OPENAI,
+                    configured = ProviderId.OPENAI in state.configuredProviders,
+                    input = openAiInput,
+                    onInputChange = { openAiInput = it },
+                    onSave = {
+                        if (onSaveKey(ProviderId.OPENAI, openAiInput)) {
+                            openAiInput = ""
+                            focusManager.clearFocus()
+                        }
+                    },
+                    onClear = { onClearKey(ProviderId.OPENAI) },
+                )
+            }
+            item(key = "anthropic") {
+                ProviderKeyCard(
+                    provider = ProviderId.ANTHROPIC,
+                    configured = ProviderId.ANTHROPIC in state.configuredProviders,
+                    input = anthropicInput,
+                    onInputChange = { anthropicInput = it },
+                    onSave = {
+                        if (onSaveKey(ProviderId.ANTHROPIC, anthropicInput)) {
+                            anthropicInput = ""
+                            focusManager.clearFocus()
+                        }
+                    },
+                    onClear = { onClearKey(ProviderId.ANTHROPIC) },
+                )
+            }
+            item(key = "gemini") {
+                ProviderKeyCard(
+                    provider = ProviderId.GEMINI,
+                    configured = ProviderId.GEMINI in state.configuredProviders,
+                    input = geminiInput,
+                    onInputChange = { geminiInput = it },
+                    onSave = {
+                        if (onSaveKey(ProviderId.GEMINI, geminiInput)) {
+                            geminiInput = ""
+                            focusManager.clearFocus()
+                        }
+                    },
+                    onClear = { onClearKey(ProviderId.GEMINI) },
+                )
+            }
+            item(key = "deepseek") {
+                ProviderKeyCard(
+                    provider = ProviderId.DEEPSEEK,
+                    configured = ProviderId.DEEPSEEK in state.configuredProviders,
+                    input = deepSeekInput,
+                    onInputChange = { deepSeekInput = it },
+                    onSave = {
+                        if (onSaveKey(ProviderId.DEEPSEEK, deepSeekInput)) {
+                            deepSeekInput = ""
+                            focusManager.clearFocus()
+                        }
+                    },
+                    onClear = { onClearKey(ProviderId.DEEPSEEK) },
+                )
+            }
+
+            item(key = "local") {
+                LocalServerCard(
+                    configured = state.localBaseUrl.isNotBlank(),
+                    url = localUrl,
+                    model = localModel,
+                    token = localToken,
+                    onUrlChange = { localUrl = it },
+                    onModelChange = { localModel = it },
+                    onTokenChange = { localToken = it },
+                    onSave = {
+                        val cleanUrl = localUrl.trim()
+                        val cleanModel = localModel.trim().ifBlank { SettingsStore.DEFAULT_LOCAL_MODEL }
+                        if (onSaveLocal(cleanUrl, cleanModel, localToken.takeIf { it.isNotBlank() })) {
+                            localUrl = cleanUrl
+                            localModel = cleanModel
+                            localToken = ""
+                            focusManager.clearFocus()
+                        }
+                    },
+                    onClear = {
+                        onClearLocal()
+                        localUrl = ""
+                        localToken = ""
+                    },
+                )
+            }
+
+            item(key = "footer") {
+                Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    DemoNote()
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Manyfold 0.1.0 · Apache-2.0 · Model catalog snapshot ${ModelCatalog.AS_OF}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrivacyCard() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BrandMark(modifier = Modifier.size(38.dp))
+            Spacer(Modifier.size(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Private by default", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "Keys are encrypted with Android Keystore (AES-256-GCM). " +
+                        "There are no accounts, analytics or ads. Prompts go only to the provider you choose.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsMessage(message: String, isError: Boolean) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+        contentColor = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun ProviderKeyCard(
+    provider: ProviderId,
+    configured: Boolean,
+    input: String,
+    onInputChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val info = ModelCatalog.provider(provider)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            ProviderHeader(info, configured)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = info.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = input,
+                onValueChange = onInputChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                label = { Text(if (configured) "Replace ${info.keyLabel}" else info.keyLabel) },
+                placeholder = { Text(info.keyHint) },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { onSave() }),
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (configured) {
+                    TextButton(onClick = onClear) {
+                        Text("Remove", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Button(
+                    onClick = onSave,
+                    enabled = input.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(if (configured) "Replace key" else "Save key")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProviderHeader(info: ProviderInfo, configured: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(9.dp).background(providerColor(info.id), CircleShape))
+        Spacer(Modifier.size(8.dp))
+        Text(
+            text = info.name,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+        )
+        StatusBadge(configured = configured)
+    }
+}
+
+@Composable
+private fun StatusBadge(configured: Boolean) {
+    Text(
+        text = if (configured) "Configured" else "Not set",
+        style = MaterialTheme.typography.labelSmall,
+        color = if (configured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .background(
+                color = if (configured) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+                shape = RoundedCornerShape(8.dp),
+            )
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun LocalServerCard(
+    configured: Boolean,
+    url: String,
+    model: String,
+    token: String,
+    onUrlChange: (String) -> Unit,
+    onModelChange: (String) -> Unit,
+    onTokenChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val info = ModelCatalog.provider(ProviderId.LOCAL)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            ProviderHeader(info, configured)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = info.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = url,
+                onValueChange = onUrlChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                label = { Text("Server URL") },
+                placeholder = { Text("http://192.168.1.8:11434") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = model,
+                onValueChange = onModelChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                label = { Text("Model name") },
+                placeholder = { Text(SettingsStore.DEFAULT_LOCAL_MODEL) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = token,
+                onValueChange = onTokenChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                label = { Text(if (configured) "Replace server token (optional)" else "Server token (optional)") },
+                placeholder = { Text("Leave blank if the server does not require one") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSave() }),
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (configured) {
+                    TextButton(onClick = onClear) {
+                        Text("Remove", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Button(
+                    onClick = onSave,
+                    enabled = url.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text("Save server")
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "HTTP is accepted only for localhost, private LAN, link-local and Tailscale addresses. " +
+                    "Use HTTPS or Tailscale for remote servers.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DemoNote() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    ) {
+        Text(
+            text = "Demo stream is always available for offline UI testing — no key or network needed. " +
+                "It is not an AI model.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        )
+    }
+}

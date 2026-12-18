@@ -1,0 +1,118 @@
+package io.github.peter5235252.manyfold.data
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Lightweight JSON persistence for v0.1. It avoids Room/SQLite startup and
+ * dependency overhead on 2 GB devices. Encrypted storage (SQLCipher) and
+ * branching are planned for the storage milestone.
+ */
+class ConversationStore(context: Context) {
+
+    private val file = File(context.filesDir, "conversations.json")
+    private val tempFile = File(context.filesDir, "conversations.json.tmp")
+
+    fun load(): List<Conversation> = runCatching {
+        if (!file.exists()) return emptyList()
+        val root = JSONObject(file.readText())
+        val array = root.optJSONArray("conversations") ?: return emptyList()
+        buildList {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                parseConversation(obj)?.let(::add)
+            }
+        }.sortedByDescending { it.updatedAt }.take(MAX_CONVERSATIONS)
+    }.getOrDefault(emptyList())
+
+    fun save(conversations: List<Conversation>) {
+        val trimmed = conversations
+            .sortedByDescending { it.updatedAt }
+            .take(MAX_CONVERSATIONS)
+            .map { conversation ->
+                // Never persist an empty streaming placeholder.
+                conversation.copy(
+                    messages = conversation.messages.filterNot {
+                        it.role == Role.ASSISTANT && it.content.isEmpty() && it.reasoning.isEmpty()
+                    },
+                )
+            }
+            .filter { it.messages.isNotEmpty() }
+
+        val root = JSONObject().put("version", 1).put(
+            "conversations",
+            JSONArray().apply { trimmed.forEach { put(it.toJson()) } },
+        )
+        try {
+            tempFile.writeText(root.toString())
+            if (!tempFile.renameTo(file)) {
+                file.writeText(root.toString())
+                tempFile.delete()
+            }
+        } catch (_: Exception) {
+            // Best-effort persistence: keep the in-memory chats usable if disk is full.
+        }
+    }
+
+    private fun Conversation.toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("title", title)
+        .put("modelId", modelId)
+        .put("updatedAt", updatedAt)
+        .put(
+            "messages",
+            JSONArray().apply {
+                messages.forEach { message ->
+                    put(
+                        JSONObject()
+                            .put("id", message.id)
+                            .put("role", message.role.name)
+                            .put("content", message.content)
+                            .put("reasoning", message.reasoning)
+                            .put("modelId", message.modelId)
+                            .put("createdAt", message.createdAt)
+                            .put("isError", message.isError),
+                    )
+                }
+            },
+        )
+
+    private fun parseConversation(obj: JSONObject): Conversation? {
+        val id = obj.optString("id").takeIf { it.isNotBlank() } ?: return null
+        val messagesArray = obj.optJSONArray("messages") ?: JSONArray()
+        val messages = buildList {
+            for (i in 0 until messagesArray.length()) {
+                val m = messagesArray.optJSONObject(i) ?: continue
+                val role = runCatching { Role.valueOf(m.optString("role")) }.getOrNull() ?: continue
+                val content = m.optString("content")
+                val reasoning = m.optString("reasoning")
+                if (role == Role.ASSISTANT && content.isEmpty() && reasoning.isEmpty()) continue
+                add(
+                    ChatMessage(
+                        id = m.optString("id").ifBlank { "${id}_$i" },
+                        role = role,
+                        content = content,
+                        reasoning = reasoning,
+                        modelId = m.optString("modelId"),
+                        createdAt = m.optLong("createdAt", 0L),
+                        isError = m.optBoolean("isError", false),
+                    ),
+                )
+            }
+        }
+        if (messages.isEmpty()) return null
+        return Conversation(
+            id = id,
+            title = obj.optString("title", "Untitled"),
+            modelId = obj.optString("modelId", ModelCatalog.DEFAULT_MODEL_ID),
+            messages = messages,
+            updatedAt = obj.optLong("updatedAt", 0L),
+        )
+    }
+
+    private companion object {
+        const val MAX_CONVERSATIONS = 40
+    }
+}
